@@ -190,6 +190,51 @@ final class ShelfStore: ObservableObject {
         shelves[idx].items.removeAll { $0.id == itemID }
     }
 
+    func clearShelf(_ shelfID: UUID) {
+        guard let idx = shelves.firstIndex(where: { $0.id == shelfID }) else { return }
+        shelves[idx].items.removeAll()
+    }
+
+    func copyItems(in shelfID: UUID) {
+        guard let shelf = shelves.first(where: { $0.id == shelfID }), !shelf.items.isEmpty else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.writeObjects(shelf.items.map { $0.url as NSURL })
+    }
+
+    func copyPaths(in shelfID: UUID) {
+        guard let shelf = shelves.first(where: { $0.id == shelfID }), !shelf.items.isEmpty else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(shelf.items.map(\.url.path).joined(separator: "\n"), forType: .string)
+    }
+
+    func revealItems(in shelfID: UUID) {
+        guard let shelf = shelves.first(where: { $0.id == shelfID }), !shelf.items.isEmpty else { return }
+        NSWorkspace.shared.activateFileViewerSelecting(shelf.items.map(\.url))
+    }
+
+    func promptAddFiles(to shelfID: UUID) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.title = "Add Files to Shelf"
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK, !panel.urls.isEmpty {
+            addItems(panel.urls, to: shelfID)
+        }
+    }
+
+    func pasteClipboardFiles(to shelfID: UUID) {
+        let pb = NSPasteboard.general
+        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+           !urls.isEmpty
+        {
+            addItems(urls, to: shelfID)
+        }
+    }
+
     func focusShelf(_ shelfID: UUID) {
         guard let controller = panelControllers[shelfID] else {
             if shelves.contains(where: { $0.id == shelfID }) {

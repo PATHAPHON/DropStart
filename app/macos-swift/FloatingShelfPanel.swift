@@ -1,4 +1,5 @@
 import AppKit
+import QuickLookThumbnailing
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -38,6 +39,205 @@ private final class FloatingShelfPanel: NSPanel {
 }
 
 @MainActor
+final class ShelfThumbnailCache {
+    static let shared = ShelfThumbnailCache()
+    private var cache: [URL: NSImage] = [:]
+
+    func cached(for url: URL) -> NSImage? {
+        cache[url.standardizedFileURL]
+    }
+
+    func load(url: URL, maxSize: CGSize = CGSize(width: 100, height: 100), completion: @escaping @MainActor (NSImage?) -> Void) {
+        let standardized = url.standardizedFileURL
+        if let hit = cache[standardized] {
+            completion(hit)
+            return
+        }
+        guard FileManager.default.fileExists(atPath: standardized.path) else {
+            completion(nil)
+            return
+        }
+        let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+        let request = QLThumbnailGenerator.Request(
+            fileAt: standardized,
+            size: maxSize,
+            scale: scale,
+            representationTypes: .thumbnail
+        )
+        QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] rep, _ in
+            let image = rep?.nsImage
+            Task { @MainActor in
+                if let image {
+                    self?.cache[standardized] = image
+                }
+                completion(image)
+            }
+        }
+    }
+}
+
+@MainActor
+private final class ShelfActionMenuController: NSObject {
+    private var activeMenu: NSMenu?
+
+    private final class ClosureMenuItem: NSMenuItem {
+        private let actionBlock: () -> Void
+
+        init(title: String, symbol: String? = nil, actionBlock: @escaping () -> Void) {
+            self.actionBlock = actionBlock
+            super.init(title: title, action: #selector(invoke), keyEquivalent: "")
+            self.target = self
+            if let symbol, let img = NSImage(systemSymbolName: symbol, accessibilityDescription: title) {
+                self.image = img
+            }
+        }
+
+        required init(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        @objc private func invoke() {
+            actionBlock()
+        }
+    }
+
+    func showMenu(for shelfID: UUID, store: ShelfStore, anchorView: NSView) {
+        let menu = NSMenu()
+        let items = store.shelves.first(where: { $0.id == shelfID })?.items ?? []
+
+        if let first = items.first {
+            menu.addItem(ClosureMenuItem(title: "Open", symbol: "arrow.up.forward.app") {
+                store.openItem(first)
+            })
+            menu.addItem(ClosureMenuItem(title: "Reveal in Finder", symbol: "folder") {
+                store.revealItems(in: shelfID)
+            })
+            menu.addItem(ClosureMenuItem(title: items.count == 1 ? "Copy File" : "Copy Files", symbol: "doc.on.doc") {
+                store.copyItems(in: shelfID)
+            })
+            menu.addItem(ClosureMenuItem(title: items.count == 1 ? "Copy Path" : "Copy Paths", symbol: "link") {
+                store.copyPaths(in: shelfID)
+            })
+            menu.addItem(.separator())
+            menu.addItem(ClosureMenuItem(title: "Add Files…", symbol: "plus") {
+                store.promptAddFiles(to: shelfID)
+            })
+            menu.addItem(ClosureMenuItem(title: "Clear Shelf", symbol: "trash") {
+                store.clearShelf(shelfID)
+            })
+        } else {
+            menu.addItem(ClosureMenuItem(title: "Add Files…", symbol: "plus") {
+                store.promptAddFiles(to: shelfID)
+            })
+            menu.addItem(ClosureMenuItem(title: "Paste from Clipboard", symbol: "doc.on.clipboard") {
+                store.pasteClipboardFiles(to: shelfID)
+            })
+        }
+
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem(title: "Close Shelf", symbol: "xmark") {
+            store.closeShelf(shelfID)
+        })
+
+        activeMenu = menu
+        let location = NSPoint(x: 0, y: anchorView.bounds.height + 4)
+        menu.popUp(positioning: nil, at: location, in: anchorView)
+    }
+}
+
+private struct ShelfMenuButtonView: NSViewRepresentable {
+    let shelfID: UUID
+    let store: ShelfStore
+    @Binding var isHovered: Bool
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(shelfID: shelfID, store: store)
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let button = HoverCircleButton(frame: NSRect(x: 0, y: 0, width: 32, height: 32))
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.clicked(_:))
+        button.toolTip = "Shelf actions"
+        button.onHoverChange = { hovered in
+            DispatchQueue.main.async {
+                isHovered = hovered
+            }
+        }
+        return button
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.shelfID = shelfID
+        context.coordinator.store = store
+    }
+
+    private final class HoverCircleButton: NSButton {
+        var onHoverChange: ((Bool) -> Void)?
+        private var tracking: NSTrackingArea?
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            isBordered = false
+            title = ""
+            image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "Shelf actions")?
+                .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
+            contentTintColor = NSColor.white.withAlphaComponent(0.9)
+            wantsLayer = true
+            layer?.cornerRadius = 16
+            layer?.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let tracking {
+                removeTrackingArea(tracking)
+            }
+            let area = NSTrackingArea(
+                rect: bounds,
+                options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                owner: self,
+                userInfo: nil
+            )
+            addTrackingArea(area)
+            tracking = area
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            layer?.backgroundColor = NSColor.white.withAlphaComponent(0.18).cgColor
+            contentTintColor = .white
+            onHoverChange?(true)
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            layer?.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
+            contentTintColor = NSColor.white.withAlphaComponent(0.9)
+            onHoverChange?(false)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var shelfID: UUID
+        var store: ShelfStore
+        private let menuController = ShelfActionMenuController()
+
+        init(shelfID: UUID, store: ShelfStore) {
+            self.shelfID = shelfID
+            self.store = store
+        }
+
+        @objc func clicked(_ sender: NSButton) {
+            menuController.showMenu(for: shelfID, store: store, anchorView: sender)
+        }
+    }
+}
+
+@MainActor
 final class FloatingShelfPanelController {
     private static let springDampingRatio = 0.48
     private static let springNaturalFrequency = 21.0
@@ -67,7 +267,8 @@ final class FloatingShelfPanelController {
             defer: false
         )
         panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        panel.hidesOnDeactivate = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -80,6 +281,7 @@ final class FloatingShelfPanelController {
                 .preferredColorScheme(.dark)
         )
         let hostingView = NSHostingView(rootView: rootView)
+        hostingView.sizingOptions = []
         hostingView.frame = NSRect(origin: .zero, size: rect.size)
         hostingView.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
         hostingView.wantsLayer = true
@@ -189,6 +391,190 @@ final class FloatingShelfPanelController {
     }
 }
 
+private struct ShelfThumbnailView: View {
+    let item: ShelfItem
+    let size: CGFloat
+    var staticSnapshot: Bool = false
+
+    @State private var thumbnail: NSImage?
+
+    var body: some View {
+        Group {
+            if let image = thumbnail ?? ShelfThumbnailCache.shared.cached(for: item.url) {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: size, maxHeight: size)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .shadow(color: .black.opacity(0.42), radius: 8, x: 0, y: 3)
+            } else if FileManager.default.fileExists(atPath: item.url.path) {
+                let icon = NSWorkspace.shared.icon(forFile: item.url.path)
+                Image(nsImage: icon)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: size * 0.86, maxHeight: size * 0.86)
+                    .shadow(color: .black.opacity(0.32), radius: 6, x: 0, y: 2)
+            } else {
+                Image(systemName: symbolName(for: item.url))
+                    .font(.system(size: size * 0.44, weight: .light))
+                    .foregroundStyle(.white.opacity(0.88))
+                    .frame(width: size * 0.72, height: size * 0.82)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color.white.opacity(0.10))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75)
+                    )
+            }
+        }
+        .task(id: item.url) {
+            guard !staticSnapshot else { return }
+            thumbnail = nil
+            ShelfThumbnailCache.shared.load(url: item.url, maxSize: CGSize(width: size, height: size)) { loaded in
+                if let loaded {
+                    thumbnail = loaded
+                }
+            }
+        }
+    }
+
+    private func symbolName(for url: URL) -> String {
+        switch url.pathExtension.lowercased() {
+        case "png", "jpg", "jpeg", "webp", "gif", "heic", "svg":
+            return "photo"
+        case "pdf":
+            return "doc.richtext"
+        case "zip", "tar", "gz", "dmg":
+            return "doc.zipper"
+        case "mp3", "wav", "m4a", "aac":
+            return "waveform"
+        case "mp4", "mov", "webm":
+            return "film"
+        default:
+            return "doc"
+        }
+    }
+}
+
+private struct ShelfItemsPopoverView: View {
+    let shelfID: UUID
+    @ObservedObject var store: ShelfStore
+
+    private var items: [ShelfItem] {
+        store.shelves.first(where: { $0.id == shelfID })?.items ?? []
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(items.count == 1 ? "1 item" : "\(items.count) items")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.primary)
+                Spacer()
+                if !items.isEmpty {
+                    Button("Clear") {
+                        store.clearShelf(shelfID)
+                    }
+                    .font(.system(size: 11))
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                }
+            }
+
+            if items.isEmpty {
+                Text("No files in this shelf.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 12)
+            } else if items.count <= 5 {
+                itemRows(items)
+            } else {
+                ScrollView {
+                    itemRows(items)
+                }
+                .frame(maxHeight: 220)
+            }
+
+            Divider()
+
+            HStack {
+                Button {
+                    store.promptAddFiles(to: shelfID)
+                } label: {
+                    Label("Add Files…", systemImage: "plus")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.92))
+                }
+                .buttonStyle(.plain)
+                Spacer()
+                if !items.isEmpty {
+                    Button("Reveal All") {
+                        store.revealItems(in: shelfID)
+                    }
+                    .font(.system(size: 11.5, weight: .medium))
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white.opacity(0.92))
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 260)
+        .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private func itemRows(_ items: [ShelfItem]) -> some View {
+        VStack(spacing: 6) {
+            ForEach(items) { item in
+                HStack(spacing: 8) {
+                    ShelfThumbnailView(item: item, size: 28)
+                        .frame(width: 28, height: 28)
+                    Text(item.name)
+                        .font(.system(size: 12))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    Button {
+                        store.revealItem(item)
+                    } label: {
+                        Image(systemName: "folder")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Reveal in Finder")
+
+                    Button {
+                        store.removeItem(item.id, from: shelfID)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Remove from shelf")
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.white.opacity(0.06))
+                )
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) {
+                    store.openItem(item)
+                }
+                .onDrag {
+                    NSItemProvider(contentsOf: item.url) ?? NSItemProvider(object: item.url as NSURL)
+                }
+            }
+        }
+    }
+}
+
 struct FloatingShelfView: View {
     let shelfID: UUID
     @ObservedObject var store: ShelfStore
@@ -196,6 +582,10 @@ struct FloatingShelfView: View {
 
     @State private var isDropTargeted = false
     @State private var isHovered = false
+    @State private var isCloseHovered = false
+    @State private var isMenuHovered = false
+    @State private var isPillHovered = false
+    @State private var showItemsPopover = false
 
     private var shelf: ShelfSession? {
         store.shelves.first(where: { $0.id == shelfID })
@@ -203,16 +593,18 @@ struct FloatingShelfView: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: ShelfMetrics.cornerRadius, style: .continuous)
+        let items = shelf?.items ?? []
+        let hasItems = !items.isEmpty
 
         ZStack {
             if staticSnapshot {
                 LinearGradient(
                     colors: [
-                        Color(red: 0.16, green: 0.18, blue: 0.24),
-                        Color(red: 0.10, green: 0.11, blue: 0.15),
+                        Color(red: 0.14, green: 0.14, blue: 0.16),
+                        Color(red: 0.08, green: 0.08, blue: 0.10),
                     ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
+                    startPoint: .top,
+                    endPoint: .bottom
                 )
             } else {
                 VisualEffectView(
@@ -220,81 +612,144 @@ struct FloatingShelfView: View {
                     blendingMode: .behindWindow,
                     cornerRadius: ShelfMetrics.cornerRadius
                 )
-                Color.black.opacity(0.18)
+                Color.black.opacity(0.24)
             }
 
-            VStack(spacing: 0) {
-                HStack {
-                    if let count = shelf?.items.count, count > 0 {
-                        Text("\(count)")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.9))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.accentColor.opacity(0.85)))
+            // Center content
+            if hasItems {
+                fannedStack(for: items)
+                    .frame(width: ShelfMetrics.stackPreviewSize, height: ShelfMetrics.stackPreviewSize)
+                    .offset(y: -4)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) {
+                        if let first = items.first {
+                            store.revealItem(first)
+                        }
                     }
-                    Spacer()
+                    .onDrag {
+                        guard let first = items.first else { return NSItemProvider() }
+                        return NSItemProvider(contentsOf: first.url) ?? NSItemProvider(object: first.url as NSURL)
+                    }
+                    .contextMenu {
+                        if let first = items.first {
+                            Button("Open") { store.openItem(first) }
+                            Button("Reveal in Finder") { store.revealItems(in: shelfID) }
+                            Button(items.count == 1 ? "Copy File" : "Copy Files") { store.copyItems(in: shelfID) }
+                            Button(items.count == 1 ? "Copy Path" : "Copy Paths") { store.copyPaths(in: shelfID) }
+                            Divider()
+                            Button("Clear Shelf") { store.clearShelf(shelfID) }
+                            Divider()
+                            Button("Close Shelf") { store.closeShelf(shelfID) }
+                        }
+                    }
+            } else {
+                Text(isDropTargeted ? "Release to add" : "Drop files here")
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(isDropTargeted ? Color.accentColor : .white.opacity(0.45))
+            }
+
+            // Top-center subtle drag grabber on hover
+            VStack {
+                Capsule()
+                    .fill(Color.white.opacity(0.18))
+                    .frame(width: 35, height: 4)
+                    .padding(.top, 5)
+                    .opacity(isHovered && !staticSnapshot ? 1 : 0)
+                    .allowsHitTesting(false)
+                Spacer()
+            }
+
+            // Top-left Close (X) & top-right Actions (v) matching real Dropover
+            VStack {
+                HStack(alignment: .center) {
                     Button {
                         store.closeShelf(shelfID)
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.white.opacity(isHovered || staticSnapshot ? 0.85 : 0.45))
-                            .frame(width: 22, height: 22)
-                            .background(Circle().fill(Color.white.opacity(0.12)))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.white.opacity(isCloseHovered ? 1.0 : 0.9))
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(Color.white.opacity(isCloseHovered ? 0.18 : 0.10)))
                     }
                     .buttonStyle(.plain)
+                    .onHover { hovering in
+                        isCloseHovered = hovering
+                    }
                     .help("Close shelf")
-                }
-                .padding(.horizontal, 12)
-                .padding(.top, 11)
 
-                Spacer()
+                    Spacer()
 
-                if let items = shelf?.items, !items.isEmpty {
-                    fannedStack(for: items)
-                        .frame(width: ShelfMetrics.stackPreviewSize, height: ShelfMetrics.stackPreviewSize)
-                        .contentShape(Rectangle())
-                        .onTapGesture(count: 2) {
-                            if let first = items.first {
-                                store.revealItem(first)
-                            }
-                        }
-                } else {
-                    VStack(spacing: 8) {
-                        Image(systemName: "tray.and.arrow.down")
-                            .font(.system(size: 28, weight: .light))
-                            .foregroundStyle(isDropTargeted ? Color.accentColor : .white.opacity(0.65))
-                        Text(isDropTargeted ? "Release to add" : "Drop files here")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.75))
+                    if staticSnapshot {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.9))
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(Color.white.opacity(0.10)))
+                    } else {
+                        ShelfMenuButtonView(shelfID: shelfID, store: store, isHovered: $isMenuHovered)
+                            .frame(width: 32, height: 32)
                     }
                 }
+                .padding(.horizontal, 9)
+                .padding(.top, 9)
 
                 Spacer()
+            }
 
-                Text(shelf?.displayTitle ?? "Shelf")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.9))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.white.opacity(0.1)))
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 12)
+            // Bottom filename pill with trailing chevron (only when shelf has items)
+            if hasItems {
+                VStack {
+                    Spacer()
+                    Button {
+                        showItemsPopover.toggle()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(shelf?.displayTitle ?? "Shelf")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.92))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.75))
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule().fill(Color.white.opacity(isPillHovered ? 0.16 : 0.10))
+                        )
+                        .frame(maxWidth: ShelfMetrics.compactWidth - 28)
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { hovering in
+                        isPillHovered = hovering
+                    }
+                    .popover(isPresented: $showItemsPopover, arrowEdge: .bottom) {
+                        ShelfItemsPopoverView(shelfID: shelfID, store: store)
+                    }
+                    .help("View items")
+                    .padding(.bottom, 14)
+                }
             }
         }
         .frame(width: ShelfMetrics.compactWidth, height: ShelfMetrics.compactHeight)
         .clipShape(shape)
         .overlay(
-            shape.strokeBorder(
-                isDropTargeted ? Color.accentColor : Color.white.opacity(0.18),
-                lineWidth: isDropTargeted ? 2.5 : 1
-            )
+            Group {
+                if isDropTargeted {
+                    shape.strokeBorder(Color.accentColor, lineWidth: 2.5)
+                } else {
+                    ZStack {
+                        shape.strokeBorder(Color.black.opacity(0.55), lineWidth: 0.9)
+                        shape.inset(by: 0.9).strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
+                    }
+                }
+            }
         )
+        .animation(.easeOut(duration: 0.15), value: isHovered)
+        .animation(.easeOut(duration: 0.15), value: isCloseHovered)
+        .animation(.easeOut(duration: 0.15), value: isPillHovered)
         .animation(.easeOut(duration: ShelfMetrics.animationDuration), value: isDropTargeted)
-        .animation(.easeOut(duration: ShelfMetrics.animationDuration), value: isHovered)
         .onHover { hovering in
             isHovered = hovering
         }
@@ -316,52 +771,14 @@ struct FloatingShelfView: View {
                     : 0.0
                 let opacity = max(0.25, 1.0 - Double(index) * opacityStep)
 
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color(red: 0.22, green: 0.24, blue: 0.30))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(Color.white.opacity(0.24), lineWidth: 0.8)
-                    )
-                    .overlay(
-                        itemThumbnail(for: item)
-                    )
-                    .frame(width: 68, height: 68)
-                    .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 3)
-                    .rotationEffect(.degrees(angle))
-                    .opacity(opacity)
+                ShelfThumbnailView(
+                    item: item,
+                    size: ShelfMetrics.stackPreviewSize,
+                    staticSnapshot: staticSnapshot
+                )
+                .rotationEffect(.degrees(angle))
+                .opacity(opacity)
             }
-        }
-    }
-
-    @ViewBuilder
-    private func itemThumbnail(for item: ShelfItem) -> some View {
-        if FileManager.default.fileExists(atPath: item.url.path) {
-            let icon = NSWorkspace.shared.icon(forFile: item.url.path)
-            Image(nsImage: icon)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 44, height: 44)
-        } else {
-            Image(systemName: symbolName(for: item.url))
-                .font(.system(size: 28, weight: .regular))
-                .foregroundStyle(.white.opacity(0.9))
-        }
-    }
-
-    private func symbolName(for url: URL) -> String {
-        switch url.pathExtension.lowercased() {
-        case "png", "jpg", "jpeg", "webp", "gif", "heic", "svg":
-            return "photo"
-        case "pdf":
-            return "doc.richtext"
-        case "zip", "tar", "gz", "dmg":
-            return "doc.zipper"
-        case "mp3", "wav", "m4a", "aac":
-            return "waveform"
-        case "mp4", "mov", "webm":
-            return "film"
-        default:
-            return "doc"
         }
     }
 

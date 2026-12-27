@@ -40,6 +40,7 @@ swiftc -O \
   -framework SwiftUI \
   -framework ServiceManagement \
   -framework UniformTypeIdentifiers \
+  -framework QuickLookThumbnailing \
   -o "$BINARY_PATH"
 
 echo "==> Assembling $APP_BUNDLE..."
