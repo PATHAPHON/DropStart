@@ -344,6 +344,7 @@ private final class DropTargetContainerView: NSView {
     private let presentation: ShelfPresentationState
     private let scaledView: NSView
     private var isTargeted = false
+    nonisolated(unsafe) private var mouseUpMonitor: Any?
 
     init(frame: NSRect, shelfID: UUID, store: ShelfStore, presentation: ShelfPresentationState, scaledView: NSView) {
         self.shelfID = shelfID
@@ -357,16 +358,41 @@ private final class DropTargetContainerView: NSView {
         scaledView.autoresizingMask = [.width, .height]
         scaledView.wantsLayer = true
         addSubview(scaledView)
+
+        mouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.forceResetIfTargeted()
+            }
+        }
+    }
+
+    deinit {
+        if let mouseUpMonitor {
+            NSEvent.removeMonitor(mouseUpMonitor)
+        }
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
+    private func isSelfDrag(_ sender: NSDraggingInfo) -> Bool {
+        sender.draggingSource is ShelfStackDragSourceView.DragSourceNSView
+    }
+
+    private func forceResetIfTargeted() {
+        guard isTargeted || presentation.isDropTargeted else { return }
+        setTargeted(false)
+    }
+
     private func setTargeted(_ targeted: Bool) {
-        guard isTargeted != targeted else { return }
+        if targeted {
+            guard !isTargeted else { return }
+        } else if !isTargeted && !presentation.isDropTargeted {
+            return
+        }
         isTargeted = targeted
-        withAnimation(.easeOut(duration: 0.18)) {
+        withAnimation(.easeOut(duration: 0.16)) {
             presentation.isDropTargeted = targeted
         }
         let targetScale: CGFloat = targeted ? ShelfMetrics.dropTargetScale : 1.0
@@ -377,23 +403,22 @@ private final class DropTargetContainerView: NSView {
         guard let layer = scaledView.layer else { return }
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let targetTransform = centeredScaleTransform(scale)
+        let current = layer.presentation()?.transform ?? layer.transform
+        layer.removeAnimation(forKey: "dropScale")
 
         if reduceMotion {
-            layer.removeAnimation(forKey: "dropScale")
             layer.transform = targetTransform
             return
         }
 
-        let current = layer.presentation()?.transform ?? layer.transform
         let anim = CASpringAnimation(keyPath: "transform")
         anim.fromValue = NSValue(caTransform3D: current)
         anim.toValue = NSValue(caTransform3D: targetTransform)
         anim.mass = 1.0
         anim.stiffness = 380.0
-        anim.damping = 24.0
+        anim.damping = 30.0
         anim.initialVelocity = 0.0
         anim.duration = anim.settlingDuration
-        anim.fillMode = .forwards
         anim.isRemovedOnCompletion = true
         layer.transform = targetTransform
         layer.add(anim, forKey: "dropScale")
@@ -420,13 +445,13 @@ private final class DropTargetContainerView: NSView {
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard !fileURLs(from: sender).isEmpty else { return [] }
+        guard !isSelfDrag(sender), !fileURLs(from: sender).isEmpty else { return [] }
         setTargeted(true)
         return .copy
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard !fileURLs(from: sender).isEmpty else { return [] }
+        guard !isSelfDrag(sender), !fileURLs(from: sender).isEmpty else { return [] }
         setTargeted(true)
         return .copy
     }
@@ -436,10 +461,14 @@ private final class DropTargetContainerView: NSView {
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        !fileURLs(from: sender).isEmpty
+        !isSelfDrag(sender) && !fileURLs(from: sender).isEmpty
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard !isSelfDrag(sender) else {
+            setTargeted(false)
+            return false
+        }
         let urls = fileURLs(from: sender)
         setTargeted(false)
         guard !urls.isEmpty else { return false }
