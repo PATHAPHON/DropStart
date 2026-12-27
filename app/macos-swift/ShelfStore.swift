@@ -99,9 +99,11 @@ final class ShelfStore: ObservableObject {
     private var panelControllers: [UUID: FloatingShelfPanelController] = [:]
     private var shakeMonitor: ShakeDragMonitor?
     private let configURL: URL
+    private let persistsToDisk: Bool
     private var shelfCounter = 0
 
     init(loadFromDisk: Bool = true) {
+        self.persistsToDisk = loadFromDisk
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         self.configURL = appSupport
@@ -318,6 +320,7 @@ final class ShelfStore: ObservableObject {
     }
 
     private func saveSettings() {
+        guard persistsToDisk else { return }
         let dir = configURL.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(settings) {
