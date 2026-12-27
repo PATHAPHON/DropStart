@@ -331,6 +331,129 @@ private struct ShelfStackDragSourceView: NSViewRepresentable {
 private final class ShelfPresentationState: ObservableObject {
     @Published var isAppeared = false
     @Published var showArrivalGlow = false
+    @Published var isDropTargeted = false
+}
+
+/// AppKit drop destination wrapping the shelf host view so drag-enter/exit/drop
+/// fire reliably for Finder drags and trigger a hardware CoreAnimation scale zoom
+/// (scaling NSVisualEffectView glass, borders, and content together cleanly).
+@MainActor
+private final class DropTargetContainerView: NSView {
+    private let shelfID: UUID
+    private weak var store: ShelfStore?
+    private let presentation: ShelfPresentationState
+    private let scaledView: NSView
+    private var isTargeted = false
+
+    init(frame: NSRect, shelfID: UUID, store: ShelfStore, presentation: ShelfPresentationState, scaledView: NSView) {
+        self.shelfID = shelfID
+        self.store = store
+        self.presentation = presentation
+        self.scaledView = scaledView
+        super.init(frame: frame)
+        wantsLayer = true
+        registerForDraggedTypes([.fileURL])
+        scaledView.frame = bounds
+        scaledView.autoresizingMask = [.width, .height]
+        scaledView.wantsLayer = true
+        addSubview(scaledView)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setTargeted(_ targeted: Bool) {
+        guard isTargeted != targeted else { return }
+        isTargeted = targeted
+        withAnimation(.easeOut(duration: 0.18)) {
+            presentation.isDropTargeted = targeted
+        }
+        let targetScale: CGFloat = targeted ? ShelfMetrics.dropTargetScale : 1.0
+        animateLayerScale(to: targetScale)
+    }
+
+    func animateLayerScale(to scale: CGFloat) {
+        guard let layer = scaledView.layer else { return }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let targetTransform = centeredScaleTransform(scale)
+
+        if reduceMotion {
+            layer.removeAnimation(forKey: "dropScale")
+            layer.transform = targetTransform
+            return
+        }
+
+        let current = layer.presentation()?.transform ?? layer.transform
+        let anim = CASpringAnimation(keyPath: "transform")
+        anim.fromValue = NSValue(caTransform3D: current)
+        anim.toValue = NSValue(caTransform3D: targetTransform)
+        anim.mass = 1.0
+        anim.stiffness = 380.0
+        anim.damping = 24.0
+        anim.initialVelocity = 0.0
+        anim.duration = anim.settlingDuration
+        anim.fillMode = .forwards
+        anim.isRemovedOnCompletion = true
+        layer.transform = targetTransform
+        layer.add(anim, forKey: "dropScale")
+    }
+
+    private func centeredScaleTransform(_ scale: CGFloat) -> CATransform3D {
+        if abs(scale - 1.0) < 0.0001 {
+            return CATransform3DIdentity
+        }
+        let cx = scaledView.bounds.midX
+        let cy = scaledView.bounds.midY
+        var t = CATransform3DIdentity
+        t = CATransform3DTranslate(t, cx, cy, 0)
+        t = CATransform3DScale(t, scale, scale, 1.0)
+        t = CATransform3DTranslate(t, -cx, -cy, 0)
+        return t
+    }
+
+    private func fileURLs(from sender: NSDraggingInfo) -> [URL] {
+        (sender.draggingPasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL]) ?? []
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard !fileURLs(from: sender).isEmpty else { return [] }
+        setTargeted(true)
+        return .copy
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard !fileURLs(from: sender).isEmpty else { return [] }
+        setTargeted(true)
+        return .copy
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        setTargeted(false)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        !fileURLs(from: sender).isEmpty
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = fileURLs(from: sender)
+        setTargeted(false)
+        guard !urls.isEmpty else { return false }
+        store?.addItems(urls, to: shelfID)
+        return true
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        setTargeted(false)
+    }
+
+    override func concludeDragOperation(_ sender: NSDraggingInfo?) {
+        setTargeted(false)
+    }
 }
 
 @MainActor
@@ -367,9 +490,14 @@ final class FloatingShelfPanelController {
             .preferredColorScheme(.dark)
         let hostingView = NSHostingView(rootView: rootView)
         hostingView.sizingOptions = []
-        hostingView.frame = NSRect(origin: .zero, size: rect.size)
-        hostingView.autoresizingMask = [.width, .height]
-        panel.contentView = hostingView
+        let container = DropTargetContainerView(
+            frame: NSRect(origin: .zero, size: rect.size),
+            shelfID: shelfID,
+            store: store,
+            presentation: presentation,
+            scaledView: hostingView
+        )
+        panel.contentView = container
         self.panel = panel
     }
 
@@ -601,7 +729,6 @@ struct FloatingShelfView: View {
     var staticSnapshot: Bool = false
     @ObservedObject private var presentation: ShelfPresentationState
 
-    @State private var isDropTargeted = false
     @State private var isHovered = false
     @State private var isCloseHovered = false
     @State private var isMenuHovered = false
@@ -631,6 +758,10 @@ struct FloatingShelfView: View {
         store.shelves.first(where: { $0.id == shelfID })
     }
 
+    private var isDropTargeted: Bool {
+        presentation.isDropTargeted
+    }
+
     private var showBlueHighlight: Bool {
         isDropTargeted || presentation.showArrivalGlow
     }
@@ -638,7 +769,6 @@ struct FloatingShelfView: View {
     private var cardScale: CGFloat {
         if staticSnapshot { return 1.0 }
         if !presentation.isAppeared { return 0.08 }
-        if isDropTargeted { return ShelfMetrics.dropTargetScale }
         return 1.0
     }
 
@@ -806,7 +936,6 @@ struct FloatingShelfView: View {
         .scaleEffect(cardScale)
         .opacity(staticSnapshot ? 1.0 : (presentation.isAppeared ? 1.0 : 0.0))
         .contentShape(shape)
-        .animation(.spring(response: 0.28, dampingFraction: 0.68), value: isDropTargeted)
         .animation(.easeOut(duration: 0.18), value: showControls)
         .animation(.easeOut(duration: 0.15), value: isCloseHovered)
         .animation(.easeOut(duration: 0.15), value: isPillHovered)
@@ -816,9 +945,6 @@ struct FloatingShelfView: View {
         .padding(staticSnapshot ? 0 : ShelfMetrics.dropBleed)
         .onHover { hovering in
             isHovered = hovering
-        }
-        .onDrop(of: [UTType.fileURL], isTargeted: $isDropTargeted) { providers in
-            handleDrop(providers: providers)
         }
     }
 
@@ -844,19 +970,5 @@ struct FloatingShelfView: View {
                 .opacity(opacity)
             }
         }
-    }
-
-    private func handleDrop(providers: [NSItemProvider]) -> Bool {
-        var accepted = false
-        for provider in providers where provider.canLoadObject(ofClass: NSURL.self) {
-            accepted = true
-            _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
-                guard let nsURL = object as? NSURL, let url = nsURL as URL? else { return }
-                Task { @MainActor in
-                    store.addItems([url], to: shelfID)
-                }
-            }
-        }
-        return accepted
     }
 }
