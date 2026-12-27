@@ -83,13 +83,10 @@ private final class ShelfActionMenuController: NSObject {
     private final class ClosureMenuItem: NSMenuItem {
         private let actionBlock: () -> Void
 
-        init(title: String, symbol: String? = nil, actionBlock: @escaping () -> Void) {
+        init(title: String, actionBlock: @escaping () -> Void) {
             self.actionBlock = actionBlock
             super.init(title: title, action: #selector(invoke), keyEquivalent: "")
             self.target = self
-            if let symbol, let img = NSImage(systemSymbolName: symbol, accessibilityDescription: title) {
-                self.image = img
-            }
         }
 
         required init(coder: NSCoder) {
@@ -106,38 +103,20 @@ private final class ShelfActionMenuController: NSObject {
         let items = store.shelves.first(where: { $0.id == shelfID })?.items ?? []
 
         if let first = items.first {
-            menu.addItem(ClosureMenuItem(title: "Open", symbol: "arrow.up.forward.app") {
-                store.openItem(first)
-            })
-            menu.addItem(ClosureMenuItem(title: "Reveal in Finder", symbol: "folder") {
-                store.revealItems(in: shelfID)
-            })
-            menu.addItem(ClosureMenuItem(title: items.count == 1 ? "Copy File" : "Copy Files", symbol: "doc.on.doc") {
-                store.copyItems(in: shelfID)
-            })
-            menu.addItem(ClosureMenuItem(title: items.count == 1 ? "Copy Path" : "Copy Paths", symbol: "link") {
-                store.copyPaths(in: shelfID)
-            })
+            menu.addItem(ClosureMenuItem(title: "Open") { store.openItem(first) })
+            menu.addItem(ClosureMenuItem(title: "Reveal in Finder") { store.revealItems(in: shelfID) })
+            menu.addItem(ClosureMenuItem(title: items.count == 1 ? "Copy File" : "Copy Files") { store.copyItems(in: shelfID) })
+            menu.addItem(ClosureMenuItem(title: items.count == 1 ? "Copy Path" : "Copy Paths") { store.copyPaths(in: shelfID) })
             menu.addItem(.separator())
-            menu.addItem(ClosureMenuItem(title: "Add Files…", symbol: "plus") {
-                store.promptAddFiles(to: shelfID)
-            })
-            menu.addItem(ClosureMenuItem(title: "Clear Shelf", symbol: "trash") {
-                store.clearShelf(shelfID)
-            })
+            menu.addItem(ClosureMenuItem(title: "Add Files…") { store.promptAddFiles(to: shelfID) })
+            menu.addItem(ClosureMenuItem(title: "Clear Shelf") { store.clearShelf(shelfID) })
         } else {
-            menu.addItem(ClosureMenuItem(title: "Add Files…", symbol: "plus") {
-                store.promptAddFiles(to: shelfID)
-            })
-            menu.addItem(ClosureMenuItem(title: "Paste from Clipboard", symbol: "doc.on.clipboard") {
-                store.pasteClipboardFiles(to: shelfID)
-            })
+            menu.addItem(ClosureMenuItem(title: "Add Files…") { store.promptAddFiles(to: shelfID) })
+            menu.addItem(ClosureMenuItem(title: "Paste from Clipboard") { store.pasteClipboardFiles(to: shelfID) })
         }
 
         menu.addItem(.separator())
-        menu.addItem(ClosureMenuItem(title: "Close Shelf", symbol: "xmark") {
-            store.closeShelf(shelfID)
-        })
+        menu.addItem(ClosureMenuItem(title: "Close Shelf") { store.closeShelf(shelfID) })
 
         activeMenu = menu
         let location = NSPoint(x: 0, y: anchorView.bounds.height + 4)
@@ -155,7 +134,7 @@ private struct ShelfMenuButtonView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSView {
-        let button = HoverCircleButton(frame: NSRect(x: 0, y: 0, width: 32, height: 32))
+        let button = TransparentMenuTriggerButton(frame: NSRect(x: 0, y: 0, width: 32, height: 32))
         button.target = context.coordinator
         button.action = #selector(Coordinator.clicked(_:))
         button.toolTip = "Shelf actions"
@@ -172,7 +151,7 @@ private struct ShelfMenuButtonView: NSViewRepresentable {
         context.coordinator.store = store
     }
 
-    private final class HoverCircleButton: NSButton {
+    private final class TransparentMenuTriggerButton: NSButton {
         var onHoverChange: ((Bool) -> Void)?
         private var tracking: NSTrackingArea?
 
@@ -180,12 +159,8 @@ private struct ShelfMenuButtonView: NSViewRepresentable {
             super.init(frame: frameRect)
             isBordered = false
             title = ""
-            image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "Shelf actions")?
-                .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
-            contentTintColor = NSColor.white.withAlphaComponent(0.9)
-            wantsLayer = true
-            layer?.cornerRadius = 16
-            layer?.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
+            image = nil
+            isTransparent = true
         }
 
         required init?(coder: NSCoder) {
@@ -208,14 +183,10 @@ private struct ShelfMenuButtonView: NSViewRepresentable {
         }
 
         override func mouseEntered(with event: NSEvent) {
-            layer?.backgroundColor = NSColor.white.withAlphaComponent(0.18).cgColor
-            contentTintColor = .white
             onHoverChange?(true)
         }
 
         override func mouseExited(with event: NSEvent) {
-            layer?.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
-            contentTintColor = NSColor.white.withAlphaComponent(0.9)
             onHoverChange?(false)
         }
     }
@@ -237,29 +208,146 @@ private struct ShelfMenuButtonView: NSViewRepresentable {
     }
 }
 
+/// Transparent AppKit drag source layered over the thumbnail stack so dragging out
+/// carries ALL shelf items, shows stacked previews, dims the shelf during drag,
+/// and supports double-click reveal + right-click context menu.
+private struct ShelfStackDragSourceView: NSViewRepresentable {
+    let shelfID: UUID
+    let items: [ShelfItem]
+    let store: ShelfStore
+    @Binding var isDraggingOut: Bool
+
+    func makeNSView(context: Context) -> DragSourceNSView {
+        let view = DragSourceNSView()
+        view.update(shelfID: shelfID, items: items, store: store) { dragging in
+            DispatchQueue.main.async {
+                isDraggingOut = dragging
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: DragSourceNSView, context: Context) {
+        nsView.update(shelfID: shelfID, items: items, store: store) { dragging in
+            DispatchQueue.main.async {
+                isDraggingOut = dragging
+            }
+        }
+    }
+
+    final class DragSourceNSView: NSView, NSDraggingSource {
+        private var shelfID: UUID = UUID()
+        private var items: [ShelfItem] = []
+        private weak var store: ShelfStore?
+        private var onDraggingChange: ((Bool) -> Void)?
+        private var mouseDownEvent: NSEvent?
+        private var mouseDownLocation: NSPoint = .zero
+        private var didStartDrag = false
+        private let menuController = ShelfActionMenuController()
+
+        func update(shelfID: UUID, items: [ShelfItem], store: ShelfStore, onDraggingChange: @escaping (Bool) -> Void) {
+            self.shelfID = shelfID
+            self.items = items
+            self.store = store
+            self.onDraggingChange = onDraggingChange
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            mouseDownEvent = event
+            mouseDownLocation = convert(event.locationInWindow, from: nil)
+            didStartDrag = false
+            if event.clickCount == 2, let first = items.first, let store {
+                Task { @MainActor in
+                    store.revealItem(first)
+                }
+            }
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard !didStartDrag, !items.isEmpty, let downEvent = mouseDownEvent else { return }
+            let loc = convert(event.locationInWindow, from: nil)
+            let dist = hypot(loc.x - mouseDownLocation.x, loc.y - mouseDownLocation.y)
+            guard dist >= 4.0 else { return }
+
+            didStartDrag = true
+            let dragItems: [NSDraggingItem] = items.enumerated().map { index, item in
+                let di = NSDraggingItem(pasteboardWriter: item.url as NSURL)
+                let preview = Self.previewImage(for: item.url)
+                let fitted = Self.fitSize(preview.size, into: NSSize(width: 78, height: 78))
+                let offset = CGFloat(min(index, 3)) * 5.0
+                let frame = NSRect(
+                    x: bounds.midX - fitted.width * 0.5 + offset,
+                    y: bounds.midY - fitted.height * 0.5 + offset,
+                    width: fitted.width,
+                    height: fitted.height
+                )
+                di.setDraggingFrame(frame, contents: preview)
+                return di
+            }
+            let session = beginDraggingSession(with: dragItems, event: downEvent, source: self)
+            session.draggingFormation = .pile
+        }
+
+        override func rightMouseDown(with event: NSEvent) {
+            guard let store else { return }
+            Task { @MainActor in
+                menuController.showMenu(for: shelfID, store: store, anchorView: self)
+            }
+        }
+
+        func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+            [.copy, .move, .link]
+        }
+
+        func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+            onDraggingChange?(true)
+        }
+
+        func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+            didStartDrag = false
+            mouseDownEvent = nil
+            onDraggingChange?(false)
+        }
+
+        private static func previewImage(for url: URL) -> NSImage {
+            if let cached = ShelfThumbnailCache.shared.cached(for: url) {
+                return cached
+            }
+            if FileManager.default.fileExists(atPath: url.path) {
+                return NSWorkspace.shared.icon(forFile: url.path)
+            }
+            return NSImage(systemSymbolName: "doc", accessibilityDescription: nil) ?? NSImage()
+        }
+
+        private static func fitSize(_ source: NSSize, into maxSize: NSSize) -> NSSize {
+            guard source.width > 0, source.height > 0 else { return maxSize }
+            let ratio = min(maxSize.width / source.width, maxSize.height / source.height)
+            return NSSize(width: source.width * ratio, height: source.height * ratio)
+        }
+    }
+}
+
+@MainActor
+private final class ShelfPresentationState: ObservableObject {
+    @Published var isAppeared = false
+    @Published var showArrivalGlow = false
+}
+
 @MainActor
 final class FloatingShelfPanelController {
-    private static let springDampingRatio = 0.48
-    private static let springNaturalFrequency = 21.0
-    private static let springDuration = 0.41
-    private static let reducedMotionDuration = 0.2
-    private static let minFrameDimension: CGFloat = 4.0
-
     private let shelfID: UUID
     private let panel: FloatingShelfPanel
-    private let hostingView: NSHostingView<AnyView>
-    private let targetFrame: NSRect
-    private var entranceTimer: Timer?
+    private let presentation = ShelfPresentationState()
 
     init(shelfID: UUID, store: ShelfStore, origin: NSPoint) {
         self.shelfID = shelfID
+        let bleed = ShelfMetrics.dropBleed
         let rect = NSRect(
-            x: origin.x,
-            y: origin.y,
-            width: ShelfMetrics.compactWidth,
-            height: ShelfMetrics.compactHeight
+            x: origin.x - bleed,
+            y: origin.y - bleed,
+            width: ShelfMetrics.compactWidth + bleed * 2,
+            height: ShelfMetrics.compactHeight + bleed * 2
         )
-        self.targetFrame = rect
         let panel = FloatingShelfPanel(
             contentRect: rect,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -271,123 +359,55 @@ final class FloatingShelfPanelController {
         panel.hidesOnDeactivate = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        // Card renders its own continuous shadow inside the bleed margin so drag zoom never clips.
+        panel.hasShadow = false
         panel.isReleasedWhenClosed = false
 
-        let containerView = NSView(frame: NSRect(origin: .zero, size: rect.size))
-        containerView.wantsLayer = true
-        let rootView = AnyView(
-            FloatingShelfView(shelfID: shelfID, store: store)
-                .preferredColorScheme(.dark)
-        )
+        let rootView = FloatingShelfView(shelfID: shelfID, store: store, presentation: presentation)
+            .preferredColorScheme(.dark)
         let hostingView = NSHostingView(rootView: rootView)
         hostingView.sizingOptions = []
         hostingView.frame = NSRect(origin: .zero, size: rect.size)
-        hostingView.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
-        hostingView.wantsLayer = true
-        containerView.addSubview(hostingView)
-        panel.contentView = containerView
-        self.hostingView = hostingView
+        hostingView.autoresizingMask = [.width, .height]
+        panel.contentView = hostingView
         self.panel = panel
     }
 
     func show(animated: Bool = false) {
-        let wasAnimating = entranceTimer != nil
-        entranceTimer?.invalidate()
-        entranceTimer = nil
-
-        guard animated else {
-            if wasAnimating {
-                panel.setFrame(targetFrame, display: true)
-            }
-            applyContentScale(1.0)
-            panel.alphaValue = 1.0
+        if !animated {
+            presentation.isAppeared = true
             panel.orderFrontRegardless()
             return
         }
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let duration = reduceMotion ? Self.reducedMotionDuration : Self.springDuration
-        if reduceMotion {
-            panel.setFrame(targetFrame, display: true)
-            applyContentScale(1.0)
-        } else {
-            panel.setFrame(centeredFrame(scale: 0.0), display: true)
-            applyContentScale(0.02)
-        }
-        panel.alphaValue = 0.0
+        presentation.isAppeared = false
+        presentation.showArrivalGlow = !reduceMotion
         panel.orderFrontRegardless()
 
-        let startTime = CACurrentMediaTime()
-        let timer = Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak self] timer in
-            MainActor.assumeIsolated {
-                guard let self else {
-                    timer.invalidate()
-                    return
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if reduceMotion {
+                withAnimation(.linear(duration: 0.2)) {
+                    self.presentation.isAppeared = true
                 }
-                let elapsed = CACurrentMediaTime() - startTime
-                if elapsed >= duration {
-                    timer.invalidate()
-                    self.entranceTimer = nil
-                    self.panel.setFrame(self.targetFrame, display: true)
-                    self.applyContentScale(1.0)
-                    self.panel.alphaValue = 1.0
-                    return
+            } else {
+                // Matches measured Dropover entrance (~410ms fade + centered spring overshoot ~1.18x -> 1.0x)
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.56)) {
+                    self.presentation.isAppeared = true
                 }
-
-                let progress = min(1.0, max(0.0, elapsed / duration))
-                if !reduceMotion {
-                    let scale = max(0.02, Self.springStepResponse(at: elapsed))
-                    self.panel.setFrame(self.centeredFrame(scale: scale), display: true)
-                    self.applyContentScale(scale)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) { [weak self] in
+                    withAnimation(.easeOut(duration: 0.35)) {
+                        self?.presentation.showArrivalGlow = false
+                    }
                 }
-                self.panel.alphaValue = progress
             }
         }
-        entranceTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
     }
 
     func close() {
-        entranceTimer?.invalidate()
-        entranceTimer = nil
         panel.orderOut(nil)
         panel.close()
-    }
-
-    private func applyContentScale(_ scale: Double) {
-        guard let layer = hostingView.layer else { return }
-        if abs(scale - 1.0) < 0.0001 {
-            layer.transform = CATransform3DIdentity
-            return
-        }
-        let cx = hostingView.bounds.midX
-        let cy = hostingView.bounds.midY
-        var t = CATransform3DIdentity
-        t = CATransform3DTranslate(t, cx, cy, 0)
-        t = CATransform3DScale(t, scale, scale, 1.0)
-        t = CATransform3DTranslate(t, -cx, -cy, 0)
-        layer.transform = t
-    }
-
-    private func centeredFrame(scale: Double) -> NSRect {
-        let width = max(Self.minFrameDimension, targetFrame.width * scale)
-        let height = max(Self.minFrameDimension, targetFrame.height * scale)
-        return NSRect(
-            x: targetFrame.midX - width * 0.5,
-            y: targetFrame.midY - height * 0.5,
-            width: width,
-            height: height
-        )
-    }
-
-    private static func springStepResponse(at time: TimeInterval) -> Double {
-        let zeta = springDampingRatio
-        let wn = springNaturalFrequency
-        let sqrtTerm = sqrt(1.0 - zeta * zeta)
-        let wd = wn * sqrtTerm
-        let decay = exp(-zeta * wn * time)
-        return 1.0 - decay * (cos(wd * time) + (zeta / sqrtTerm) * sin(wd * time))
     }
 }
 
@@ -579,6 +599,7 @@ struct FloatingShelfView: View {
     let shelfID: UUID
     @ObservedObject var store: ShelfStore
     var staticSnapshot: Bool = false
+    @ObservedObject private var presentation: ShelfPresentationState
 
     @State private var isDropTargeted = false
     @State private var isHovered = false
@@ -586,15 +607,47 @@ struct FloatingShelfView: View {
     @State private var isMenuHovered = false
     @State private var isPillHovered = false
     @State private var showItemsPopover = false
+    @State private var isDraggingOut = false
+
+    private static let dropBlue = Color(red: 0.11, green: 0.50, blue: 1.0)
+
+    init(shelfID: UUID, store: ShelfStore, staticSnapshot: Bool = false) {
+        self.shelfID = shelfID
+        self.store = store
+        self.staticSnapshot = staticSnapshot
+        let state = ShelfPresentationState()
+        state.isAppeared = true
+        self._presentation = ObservedObject(wrappedValue: state)
+    }
+
+    fileprivate init(shelfID: UUID, store: ShelfStore, presentation: ShelfPresentationState) {
+        self.shelfID = shelfID
+        self.store = store
+        self.staticSnapshot = false
+        self._presentation = ObservedObject(wrappedValue: presentation)
+    }
 
     private var shelf: ShelfSession? {
         store.shelves.first(where: { $0.id == shelfID })
+    }
+
+    private var showBlueHighlight: Bool {
+        isDropTargeted || presentation.showArrivalGlow
+    }
+
+    private var cardScale: CGFloat {
+        if staticSnapshot { return 1.0 }
+        if !presentation.isAppeared { return 0.08 }
+        if isDropTargeted { return ShelfMetrics.dropTargetScale }
+        return 1.0
     }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: ShelfMetrics.cornerRadius, style: .continuous)
         let items = shelf?.items ?? []
         let hasItems = !items.isEmpty
+        // Match intro-basics.mp4: hide X/v while empty & untouched so shake-summoned shelf stays ultra-minimal
+        let showControls = hasItems || isHovered || staticSnapshot || isCloseHovered || isMenuHovered
 
         ZStack {
             if staticSnapshot {
@@ -612,40 +665,37 @@ struct FloatingShelfView: View {
                     blendingMode: .behindWindow,
                     cornerRadius: ShelfMetrics.cornerRadius
                 )
-                Color.black.opacity(0.24)
+                Color.black.opacity(isDropTargeted ? 0.18 : 0.24)
             }
 
-            // Center content
+            // Center content (fades/ghosts out while dragging files out of shelf, per intro-basics.mp4)
             if hasItems {
-                fannedStack(for: items)
-                    .frame(width: ShelfMetrics.stackPreviewSize, height: ShelfMetrics.stackPreviewSize)
-                    .offset(y: -4)
-                    .contentShape(Rectangle())
-                    .onTapGesture(count: 2) {
-                        if let first = items.first {
-                            store.revealItem(first)
-                        }
+                ZStack {
+                    fannedStack(for: items)
+                        .frame(width: ShelfMetrics.stackPreviewSize, height: ShelfMetrics.stackPreviewSize)
+                        .offset(y: -4)
+                        .opacity(isDraggingOut ? 0.18 : 1.0)
+                        .scaleEffect(isDraggingOut ? 0.94 : 1.0)
+                        .transition(.scale(scale: 0.72).combined(with: .opacity))
+
+                    if !staticSnapshot {
+                        ShelfStackDragSourceView(
+                            shelfID: shelfID,
+                            items: items,
+                            store: store,
+                            isDraggingOut: $isDraggingOut
+                        )
+                        .frame(width: ShelfMetrics.stackPreviewSize + 12, height: ShelfMetrics.stackPreviewSize + 12)
+                        .offset(y: -4)
                     }
-                    .onDrag {
-                        guard let first = items.first else { return NSItemProvider() }
-                        return NSItemProvider(contentsOf: first.url) ?? NSItemProvider(object: first.url as NSURL)
-                    }
-                    .contextMenu {
-                        if let first = items.first {
-                            Button("Open") { store.openItem(first) }
-                            Button("Reveal in Finder") { store.revealItems(in: shelfID) }
-                            Button(items.count == 1 ? "Copy File" : "Copy Files") { store.copyItems(in: shelfID) }
-                            Button(items.count == 1 ? "Copy Path" : "Copy Paths") { store.copyPaths(in: shelfID) }
-                            Divider()
-                            Button("Clear Shelf") { store.clearShelf(shelfID) }
-                            Divider()
-                            Button("Close Shelf") { store.closeShelf(shelfID) }
-                        }
-                    }
+                }
+                .animation(.spring(response: 0.28, dampingFraction: 0.74), value: isDraggingOut)
+                .animation(.spring(response: 0.30, dampingFraction: 0.68), value: items.count)
             } else {
-                Text(isDropTargeted ? "Release to add" : "Drop files here")
+                Text("Drop files here")
                     .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(isDropTargeted ? Color.accentColor : .white.opacity(0.45))
+                    .foregroundStyle(.white.opacity(isDropTargeted ? 0.62 : 0.38))
+                    .transition(.opacity)
             }
 
             // Top-center subtle drag grabber on hover
@@ -679,19 +729,22 @@ struct FloatingShelfView: View {
 
                     Spacer()
 
-                    if staticSnapshot {
+                    ZStack {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.9))
+                            .foregroundStyle(.white.opacity(isMenuHovered ? 1.0 : 0.9))
                             .frame(width: 32, height: 32)
-                            .background(Circle().fill(Color.white.opacity(0.10)))
-                    } else {
-                        ShelfMenuButtonView(shelfID: shelfID, store: store, isHovered: $isMenuHovered)
-                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(Color.white.opacity(isMenuHovered ? 0.18 : 0.10)))
+                        if !staticSnapshot {
+                            ShelfMenuButtonView(shelfID: shelfID, store: store, isHovered: $isMenuHovered)
+                                .frame(width: 32, height: 32)
+                        }
                     }
                 }
                 .padding(.horizontal, 9)
                 .padding(.top, 9)
+                .opacity(showControls ? 1 : 0)
+                .allowsHitTesting(showControls)
 
                 Spacer()
             }
@@ -729,6 +782,8 @@ struct FloatingShelfView: View {
                     }
                     .help("View items")
                     .padding(.bottom, 14)
+                    .opacity(isDraggingOut ? 0.25 : 1.0)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
             }
         }
@@ -736,8 +791,9 @@ struct FloatingShelfView: View {
         .clipShape(shape)
         .overlay(
             Group {
-                if isDropTargeted {
-                    shape.strokeBorder(Color.accentColor, lineWidth: 2.5)
+                if showBlueHighlight {
+                    shape.strokeBorder(Self.dropBlue, lineWidth: 3.5)
+                        .shadow(color: Self.dropBlue.opacity(0.55), radius: 6)
                 } else {
                     ZStack {
                         shape.strokeBorder(Color.black.opacity(0.55), lineWidth: 0.9)
@@ -746,10 +802,18 @@ struct FloatingShelfView: View {
                 }
             }
         )
-        .animation(.easeOut(duration: 0.15), value: isHovered)
+        .shadow(color: .black.opacity(presentation.isAppeared ? 0.42 : 0.0), radius: 14, x: 0, y: 8)
+        .scaleEffect(cardScale)
+        .opacity(staticSnapshot ? 1.0 : (presentation.isAppeared ? 1.0 : 0.0))
+        .contentShape(shape)
+        .animation(.spring(response: 0.28, dampingFraction: 0.68), value: isDropTargeted)
+        .animation(.easeOut(duration: 0.18), value: showControls)
         .animation(.easeOut(duration: 0.15), value: isCloseHovered)
         .animation(.easeOut(duration: 0.15), value: isPillHovered)
-        .animation(.easeOut(duration: ShelfMetrics.animationDuration), value: isDropTargeted)
+        .animation(.spring(response: 0.28, dampingFraction: 0.74), value: isDraggingOut)
+        .animation(.easeOut(duration: 0.22), value: showBlueHighlight)
+        // Outer transparent bleed padding lets 1.125x drop zoom & ~1.18x spring entrance expand without clipping corners!
+        .padding(staticSnapshot ? 0 : ShelfMetrics.dropBleed)
         .onHover { hovering in
             isHovered = hovering
         }
