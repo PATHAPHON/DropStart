@@ -1,0 +1,252 @@
+import AppKit
+import Combine
+import Foundation
+import ServiceManagement
+
+enum DefaultShelfLocation: String, Codable, CaseIterable, Identifiable {
+    case nearCursor = "Near Cursor"
+    case center = "Center"
+    case topLeft = "Top Left Corner"
+    case topRight = "Top Right Corner"
+    case bottomLeft = "Bottom Left Corner"
+    case bottomRight = "Bottom Right Corner"
+
+    var id: String { rawValue }
+}
+
+struct AppSettings: Codable, Equatable {
+    var launchAtLogin: Bool = false
+    var defaultShelfLocation: DefaultShelfLocation = .nearCursor
+}
+
+struct ShelfItem: Identifiable, Codable, Equatable {
+    let id: UUID
+    let url: URL
+    let name: String
+
+    init(id: UUID = UUID(), url: URL) {
+        self.id = id
+        self.url = url.standardizedFileURL
+        self.name = url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent
+    }
+}
+
+struct ShelfSession: Identifiable, Equatable {
+    let id: UUID
+    var title: String
+    var items: [ShelfItem]
+    let createdAt: Date
+
+    init(id: UUID = UUID(), title: String = "Shelf", items: [ShelfItem] = [], createdAt: Date = Date()) {
+        self.id = id
+        self.title = title
+        self.items = items
+        self.createdAt = createdAt
+    }
+
+    var displayTitle: String {
+        if items.isEmpty { return title }
+        if items.count == 1 { return items[0].name }
+        return "\(items.count) items"
+    }
+}
+
+enum ShelfMetrics {
+    static let compactWidth: CGFloat = 198
+    static let compactHeight: CGFloat = 207
+    static let cornerRadius: CGFloat = 24
+    static let screenInset: CGFloat = 20
+    static let stackPreviewSize: CGFloat = 100
+    static let stackAnglesDegrees: [Double] = [0.0, -6.0, 8.0, -10.0]
+    static let stackOpacityRange: Double = 0.8
+    static let hoverScale: CGFloat = 1.03
+    static let dropTargetScale: CGFloat = 1.125
+    static let animationDuration: Double = 0.25
+}
+
+@MainActor
+final class ShelfStore: ObservableObject {
+    @Published var shelves: [ShelfSession] = []
+    @Published var settings: AppSettings {
+        didSet { saveSettings() }
+    }
+
+    private var panelControllers: [UUID: FloatingShelfPanelController] = [:]
+    private let configURL: URL
+    private var shelfCounter = 0
+
+    init(loadFromDisk: Bool = true) {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        self.configURL = appSupport
+            .appendingPathComponent("DropStart", isDirectory: true)
+            .appendingPathComponent("config.json")
+
+        if loadFromDisk,
+           let data = try? Data(contentsOf: configURL),
+           let decoded = try? JSONDecoder().decode(AppSettings.self, from: data)
+        {
+            self.settings = decoded
+        } else {
+            self.settings = AppSettings()
+        }
+    }
+
+    @discardableResult
+    func createShelf(with urls: [URL] = [], title: String? = nil, openPanel: Bool = true) -> ShelfSession {
+        shelfCounter += 1
+        let items = deduplicatedItems(from: urls)
+        let session = ShelfSession(title: title ?? "Shelf \(shelfCounter)", items: items)
+        shelves.insert(session, at: 0)
+
+        if openPanel {
+            let origin = nextPanelOrigin(index: shelves.count - 1)
+            let controller = FloatingShelfPanelController(shelfID: session.id, store: self, origin: origin)
+            panelControllers[session.id] = controller
+            controller.show()
+        }
+        return session
+    }
+
+    func createShelfFromClipboard() {
+        let pasteboard = NSPasteboard.general
+        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+           !urls.isEmpty
+        {
+            createShelf(with: urls)
+        } else {
+            createShelf()
+        }
+    }
+
+    func addItems(_ urls: [URL], to shelfID: UUID) {
+        guard let idx = shelves.firstIndex(where: { $0.id == shelfID }) else { return }
+        var existingPaths = Set(shelves[idx].items.map { $0.url.standardizedFileURL.path })
+        for url in urls {
+            let std = url.standardizedFileURL
+            guard !existingPaths.contains(std.path) else { continue }
+            existingPaths.insert(std.path)
+            shelves[idx].items.append(ShelfItem(url: std))
+        }
+    }
+
+    func removeItem(_ itemID: UUID, from shelfID: UUID) {
+        guard let idx = shelves.firstIndex(where: { $0.id == shelfID }) else { return }
+        shelves[idx].items.removeAll { $0.id == itemID }
+    }
+
+    func focusShelf(_ shelfID: UUID) {
+        guard let controller = panelControllers[shelfID] else {
+            if shelves.contains(where: { $0.id == shelfID }) {
+                let origin = nextPanelOrigin(index: 0)
+                let controller = FloatingShelfPanelController(shelfID: shelfID, store: self, origin: origin)
+                panelControllers[shelfID] = controller
+                controller.show()
+            }
+            return
+        }
+        controller.show()
+    }
+
+    func closeShelf(_ shelfID: UUID) {
+        panelControllers[shelfID]?.close()
+        panelControllers.removeValue(forKey: shelfID)
+        shelves.removeAll { $0.id == shelfID }
+    }
+
+    func closeAllShelves() {
+        for controller in panelControllers.values {
+            controller.close()
+        }
+        panelControllers.removeAll()
+        shelves.removeAll()
+    }
+
+    func revealItem(_ item: ShelfItem) {
+        NSWorkspace.shared.activateFileViewerSelecting([item.url])
+    }
+
+    func openItem(_ item: ShelfItem) {
+        NSWorkspace.shared.open(item.url)
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        settings.launchAtLogin = enabled
+        if #available(macOS 13.0, *) {
+            do {
+                if enabled {
+                    try SMAppService.mainApp.register()
+                } else {
+                    try SMAppService.mainApp.unregister()
+                }
+            } catch {
+                // Keep UI state honest when running unsigned outside /Applications
+                settings.launchAtLogin = SMAppService.mainApp.status == .enabled
+            }
+        }
+    }
+
+    private func deduplicatedItems(from urls: [URL]) -> [ShelfItem] {
+        var seen = Set<String>()
+        var result: [ShelfItem] = []
+        for url in urls {
+            let std = url.standardizedFileURL
+            if seen.insert(std.path).inserted {
+                result.append(ShelfItem(url: std))
+            }
+        }
+        return result
+    }
+
+    private func nextPanelOrigin(index: Int) -> NSPoint {
+        let size = NSSize(width: ShelfMetrics.compactWidth, height: ShelfMetrics.compactHeight)
+        let inset = ShelfMetrics.screenInset
+        let cascade = CGFloat(index % 5) * 24
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+
+        var origin: NSPoint
+        switch settings.defaultShelfLocation {
+        case .nearCursor:
+            let mouse = NSEvent.mouseLocation
+            origin = NSPoint(x: mouse.x - size.width * 0.5, y: mouse.y - size.height * 0.5)
+        case .center:
+            origin = NSPoint(
+                x: visible.midX - size.width * 0.5 + cascade,
+                y: visible.midY - size.height * 0.5 - cascade
+            )
+        case .topLeft:
+            origin = NSPoint(
+                x: visible.minX + inset + cascade,
+                y: visible.maxY - size.height - inset - cascade
+            )
+        case .topRight:
+            origin = NSPoint(
+                x: visible.maxX - size.width - inset - cascade,
+                y: visible.maxY - size.height - inset - cascade
+            )
+        case .bottomLeft:
+            origin = NSPoint(
+                x: visible.minX + inset + cascade,
+                y: visible.minY + inset + cascade
+            )
+        case .bottomRight:
+            origin = NSPoint(
+                x: visible.maxX - size.width - inset - cascade,
+                y: visible.minY + inset + cascade
+            )
+        }
+
+        origin.x = min(max(origin.x, visible.minX + inset), visible.maxX - size.width - inset)
+        origin.y = min(max(origin.y, visible.minY + inset), visible.maxY - size.height - inset)
+        return origin
+    }
+
+    private func saveSettings() {
+        let dir = configURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(settings) {
+            try? data.write(to: configURL, options: .atomic)
+        }
+    }
+}
