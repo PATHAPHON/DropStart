@@ -29,6 +29,10 @@ struct VisualEffectView: NSViewRepresentable {
 private final class FloatingShelfPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func mouseDown(with event: NSEvent) {
+        performDrag(with: event)
+    }
 }
 
 @MainActor
@@ -52,7 +56,6 @@ final class FloatingShelfPanelController {
         )
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        panel.isMovableByWindowBackground = true
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
