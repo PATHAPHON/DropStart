@@ -17,6 +17,28 @@ enum DefaultShelfLocation: String, Codable, CaseIterable, Identifiable {
 struct AppSettings: Codable, Equatable {
     var launchAtLogin: Bool = false
     var defaultShelfLocation: DefaultShelfLocation = .nearCursor
+    var shakeToActivate: Bool = true
+    var shakeSensitivity: ShakeSensitivity = .normal
+
+    init(
+        launchAtLogin: Bool = false,
+        defaultShelfLocation: DefaultShelfLocation = .nearCursor,
+        shakeToActivate: Bool = true,
+        shakeSensitivity: ShakeSensitivity = .normal
+    ) {
+        self.launchAtLogin = launchAtLogin
+        self.defaultShelfLocation = defaultShelfLocation
+        self.shakeToActivate = shakeToActivate
+        self.shakeSensitivity = shakeSensitivity
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
+        defaultShelfLocation = try container.decodeIfPresent(DefaultShelfLocation.self, forKey: .defaultShelfLocation) ?? .nearCursor
+        shakeToActivate = try container.decodeIfPresent(Bool.self, forKey: .shakeToActivate) ?? true
+        shakeSensitivity = try container.decodeIfPresent(ShakeSensitivity.self, forKey: .shakeSensitivity) ?? .normal
+    }
 }
 
 struct ShelfItem: Identifiable, Codable, Equatable {
@@ -68,10 +90,14 @@ enum ShelfMetrics {
 final class ShelfStore: ObservableObject {
     @Published var shelves: [ShelfSession] = []
     @Published var settings: AppSettings {
-        didSet { saveSettings() }
+        didSet {
+            saveSettings()
+            syncShakeMonitor()
+        }
     }
 
     private var panelControllers: [UUID: FloatingShelfPanelController] = [:]
+    private var shakeMonitor: ShakeDragMonitor?
     private let configURL: URL
     private var shelfCounter = 0
 
@@ -90,22 +116,49 @@ final class ShelfStore: ObservableObject {
         } else {
             self.settings = AppSettings()
         }
+
+        if loadFromDisk {
+            self.shakeMonitor = ShakeDragMonitor(sensitivity: settings.shakeSensitivity) { [weak self] in
+                self?.handleShakeTriggered()
+            }
+            syncShakeMonitor()
+        }
     }
 
     @discardableResult
-    func createShelf(with urls: [URL] = [], title: String? = nil, openPanel: Bool = true) -> ShelfSession {
+    func createShelf(
+        with urls: [URL] = [],
+        title: String? = nil,
+        openPanel: Bool = true,
+        forceNearCursor: Bool = false,
+        animated: Bool = false
+    ) -> ShelfSession {
         shelfCounter += 1
         let items = deduplicatedItems(from: urls)
         let session = ShelfSession(title: title ?? "Shelf \(shelfCounter)", items: items)
         shelves.insert(session, at: 0)
 
         if openPanel {
-            let origin = nextPanelOrigin(index: shelves.count - 1)
+            let origin = nextPanelOrigin(index: shelves.count - 1, forceNearCursor: forceNearCursor)
             let controller = FloatingShelfPanelController(shelfID: session.id, store: self, origin: origin)
             panelControllers[session.id] = controller
-            controller.show()
+            controller.show(animated: animated)
         }
         return session
+    }
+
+    func handleShakeTriggered() {
+        createShelf(forceNearCursor: true, animated: true)
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+
+    private func syncShakeMonitor() {
+        shakeMonitor?.updateSensitivity(settings.shakeSensitivity)
+        if settings.shakeToActivate {
+            shakeMonitor?.start()
+        } else {
+            shakeMonitor?.stop()
+        }
     }
 
     func createShelfFromClipboard() {
@@ -198,18 +251,40 @@ final class ShelfStore: ObservableObject {
         return result
     }
 
-    private func nextPanelOrigin(index: Int) -> NSPoint {
+    static func clampedShelfOrigin(
+        for cursor: NSPoint,
+        in visibleFrame: NSRect,
+        size: NSSize = NSSize(width: ShelfMetrics.compactWidth, height: ShelfMetrics.compactHeight),
+        inset: CGFloat = ShelfMetrics.screenInset
+    ) -> NSPoint {
+        let centeredX = cursor.x - size.width * 0.5
+        let centeredY = cursor.y - size.height * 0.5
+        let clampedX = min(max(centeredX, visibleFrame.minX + inset), visibleFrame.maxX - size.width - inset)
+        let clampedY = min(max(centeredY, visibleFrame.minY + inset), visibleFrame.maxY - size.height - inset)
+        return NSPoint(x: clampedX, y: clampedY)
+    }
+
+    private func nextPanelOrigin(index: Int, forceNearCursor: Bool = false) -> NSPoint {
         let size = NSSize(width: ShelfMetrics.compactWidth, height: ShelfMetrics.compactHeight)
         let inset = ShelfMetrics.screenInset
         let cascade = CGFloat(index % 5) * 24
+
+        if forceNearCursor || settings.defaultShelfLocation == .nearCursor {
+            let mouse = NSEvent.mouseLocation
+            let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) })
+                ?? NSScreen.main
+                ?? NSScreen.screens.first
+            let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+            return Self.clampedShelfOrigin(for: mouse, in: visible, size: size, inset: inset)
+        }
+
         let screen = NSScreen.main ?? NSScreen.screens.first
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
 
         var origin: NSPoint
         switch settings.defaultShelfLocation {
         case .nearCursor:
-            let mouse = NSEvent.mouseLocation
-            origin = NSPoint(x: mouse.x - size.width * 0.5, y: mouse.y - size.height * 0.5)
+            return Self.clampedShelfOrigin(for: NSEvent.mouseLocation, in: visible, size: size, inset: inset)
         case .center:
             origin = NSPoint(
                 x: visible.midX - size.width * 0.5 + cascade,

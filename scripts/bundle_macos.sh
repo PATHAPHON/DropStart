@@ -30,6 +30,7 @@ echo "==> Compiling SwiftUI macOS host..."
 swiftc -O \
   -sdk "$SDK_PATH" \
   -parse-as-library \
+  "$SWIFT_DIR/ShakeToShelf.swift" \
   "$SWIFT_DIR/ShelfStore.swift" \
   "$SWIFT_DIR/FloatingShelfPanel.swift" \
   "$SWIFT_DIR/MenuBarPopoverView.swift" \

@@ -20,7 +20,7 @@ final class SettingsWindowController {
         win.title = "DropStart Settings"
         win.styleMask = [.titled, .closable, .miniaturizable]
         win.isReleasedWhenClosed = false
-        win.setContentSize(NSSize(width: 440, height: 280))
+        win.setContentSize(NSSize(width: 440, height: 330))
         win.center()
         self.window = win
 
@@ -45,7 +45,7 @@ struct SettingsView: View {
                 }
         }
         .padding(18)
-        .frame(width: 440, height: 260)
+        .frame(width: 440, height: 310)
     }
 
     private var generalTab: some View {
@@ -64,6 +64,23 @@ struct SettingsView: View {
                 }
             }
             .pickerStyle(.menu)
+
+            Toggle(isOn: $store.settings.shakeToActivate) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Activate with shake gesture")
+                    Text("Shake cursor while dragging files.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Picker("Shake sensitivity", selection: $store.settings.shakeSensitivity) {
+                ForEach(ShakeSensitivity.allCases) { sensitivity in
+                    Text(sensitivity.rawValue).tag(sensitivity)
+                }
+            }
+            .pickerStyle(.menu)
+            .disabled(!store.settings.shakeToActivate)
         }
         .formStyle(.grouped)
     }

@@ -37,8 +37,17 @@ private final class FloatingShelfPanel: NSPanel {
 
 @MainActor
 final class FloatingShelfPanelController {
+    private static let springDampingRatio = 0.48
+    private static let springNaturalFrequency = 21.0
+    private static let springDuration = 0.41
+    private static let reducedMotionDuration = 0.2
+    private static let minFrameDimension: CGFloat = 4.0
+
     private let shelfID: UUID
     private let panel: FloatingShelfPanel
+    private let hostingView: NSHostingView<AnyView>
+    private let targetFrame: NSRect
+    private var entranceTimer: Timer?
 
     init(shelfID: UUID, store: ShelfStore, origin: NSPoint) {
         self.shelfID = shelfID
@@ -48,6 +57,7 @@ final class FloatingShelfPanelController {
             width: ShelfMetrics.compactWidth,
             height: ShelfMetrics.compactHeight
         )
+        self.targetFrame = rect
         let panel = FloatingShelfPanel(
             contentRect: rect,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -61,22 +71,119 @@ final class FloatingShelfPanelController {
         panel.hasShadow = true
         panel.isReleasedWhenClosed = false
 
-        let rootView = FloatingShelfView(shelfID: shelfID, store: store)
-            .preferredColorScheme(.dark)
+        let containerView = NSView(frame: NSRect(origin: .zero, size: rect.size))
+        containerView.wantsLayer = true
+        let rootView = AnyView(
+            FloatingShelfView(shelfID: shelfID, store: store)
+                .preferredColorScheme(.dark)
+        )
         let hostingView = NSHostingView(rootView: rootView)
         hostingView.frame = NSRect(origin: .zero, size: rect.size)
-        hostingView.autoresizingMask = [.width, .height]
-        panel.contentView = hostingView
+        hostingView.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+        hostingView.wantsLayer = true
+        containerView.addSubview(hostingView)
+        panel.contentView = containerView
+        self.hostingView = hostingView
         self.panel = panel
     }
 
-    func show() {
+    func show(animated: Bool = false) {
+        let wasAnimating = entranceTimer != nil
+        entranceTimer?.invalidate()
+        entranceTimer = nil
+
+        guard animated else {
+            if wasAnimating {
+                panel.setFrame(targetFrame, display: true)
+            }
+            applyContentScale(1.0)
+            panel.alphaValue = 1.0
+            panel.orderFrontRegardless()
+            return
+        }
+
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let duration = reduceMotion ? Self.reducedMotionDuration : Self.springDuration
+        if reduceMotion {
+            panel.setFrame(targetFrame, display: true)
+            applyContentScale(1.0)
+        } else {
+            panel.setFrame(centeredFrame(scale: 0.0), display: true)
+            applyContentScale(0.02)
+        }
+        panel.alphaValue = 0.0
         panel.orderFrontRegardless()
+
+        let startTime = CACurrentMediaTime()
+        let timer = Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else {
+                    timer.invalidate()
+                    return
+                }
+                let elapsed = CACurrentMediaTime() - startTime
+                if elapsed >= duration {
+                    timer.invalidate()
+                    self.entranceTimer = nil
+                    self.panel.setFrame(self.targetFrame, display: true)
+                    self.applyContentScale(1.0)
+                    self.panel.alphaValue = 1.0
+                    return
+                }
+
+                let progress = min(1.0, max(0.0, elapsed / duration))
+                if !reduceMotion {
+                    let scale = max(0.02, Self.springStepResponse(at: elapsed))
+                    self.panel.setFrame(self.centeredFrame(scale: scale), display: true)
+                    self.applyContentScale(scale)
+                }
+                self.panel.alphaValue = progress
+            }
+        }
+        entranceTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     func close() {
+        entranceTimer?.invalidate()
+        entranceTimer = nil
         panel.orderOut(nil)
         panel.close()
+    }
+
+    private func applyContentScale(_ scale: Double) {
+        guard let layer = hostingView.layer else { return }
+        if abs(scale - 1.0) < 0.0001 {
+            layer.transform = CATransform3DIdentity
+            return
+        }
+        let cx = hostingView.bounds.midX
+        let cy = hostingView.bounds.midY
+        var t = CATransform3DIdentity
+        t = CATransform3DTranslate(t, cx, cy, 0)
+        t = CATransform3DScale(t, scale, scale, 1.0)
+        t = CATransform3DTranslate(t, -cx, -cy, 0)
+        layer.transform = t
+    }
+
+    private func centeredFrame(scale: Double) -> NSRect {
+        let width = max(Self.minFrameDimension, targetFrame.width * scale)
+        let height = max(Self.minFrameDimension, targetFrame.height * scale)
+        return NSRect(
+            x: targetFrame.midX - width * 0.5,
+            y: targetFrame.midY - height * 0.5,
+            width: width,
+            height: height
+        )
+    }
+
+    private static func springStepResponse(at time: TimeInterval) -> Double {
+        let zeta = springDampingRatio
+        let wn = springNaturalFrequency
+        let sqrtTerm = sqrt(1.0 - zeta * zeta)
+        let wd = wn * sqrtTerm
+        let decay = exp(-zeta * wn * time)
+        return 1.0 - decay * (cos(wd * time) + (zeta / sqrtTerm) * sin(wd * time))
     }
 }
 
