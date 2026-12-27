@@ -1,0 +1,236 @@
+{
+  "version": 1,
+  "values": [
+    {
+      "name": "compact shelf width",
+      "group": "shelf_geometry",
+      "value": 198.0,
+      "unit": "px",
+      "source": "function 0x100088b64 (DragSessionWindow)"
+    },
+    {
+      "name": "compact shelf height",
+      "group": "shelf_geometry",
+      "value": 207.0,
+      "unit": "px",
+      "source": "function 0x100088b74 (DragSessionWindow)"
+    },
+    {
+      "name": "square shelf size",
+      "group": "shelf_geometry",
+      "value": 240.0,
+      "unit": "px",
+      "source": "function 0x100088b58 (DragSessionWindow)"
+    },
+    {
+      "name": "shelf corner radius",
+      "group": "shelf_geometry",
+      "value": 24.0,
+      "unit": "px",
+      "source": "function 0x10035de80 (ShelfBackdropView)"
+    },
+    {
+      "name": "shelf screen inset margin",
+      "group": "shelf_geometry",
+      "value": 20.0,
+      "unit": "px",
+      "source": "function 0x100089444 (DragSessionWindow)"
+    },
+    {
+      "name": "stack preview size",
+      "group": "stack_layout",
+      "value": 100.0,
+      "unit": "px",
+      "source": "function 0x1000628d8 (DragSessionView)"
+    },
+    {
+      "name": "stack angle item 0",
+      "group": "stack_layout",
+      "value": 0.0,
+      "unit": "deg",
+      "source": "function 0x4cbb4 / data 0xe5360 (DropoverCore.StackLayout.angles)"
+    },
+    {
+      "name": "stack angle item 1",
+      "group": "stack_layout",
+      "value": -6.0,
+      "unit": "deg",
+      "source": "function 0x4cbb4 / data 0xe5368 (DropoverCore.StackLayout.angles)"
+    },
+    {
+      "name": "stack angle item 2",
+      "group": "stack_layout",
+      "value": 8.0,
+      "unit": "deg",
+      "source": "function 0x4cbb4 / data 0xe5370 (DropoverCore.StackLayout.angles)"
+    },
+    {
+      "name": "stack angle item 3",
+      "group": "stack_layout",
+      "value": -10.0,
+      "unit": "deg",
+      "source": "function 0x4cbb4 / data 0xe5378 (DropoverCore.StackLayout.angles)"
+    },
+    {
+      "name": "stack opacity decay range",
+      "group": "stack_layout",
+      "value": 0.8,
+      "unit": "alpha",
+      "source": "function 0x4c9ec (DropoverCore.StackLayout.opacity)"
+    },
+    {
+      "name": "stack tall item threshold",
+      "group": "stack_layout",
+      "value": 50.0,
+      "unit": "px",
+      "source": "function 0x4c9a0 (DropoverCore.StackLayout.frame)"
+    },
+    {
+      "name": "stack tall item y nudge",
+      "group": "stack_layout",
+      "value": 5.0,
+      "unit": "px",
+      "source": "function 0x4c9a0 (DropoverCore.StackLayout.frame)"
+    },
+    {
+      "name": "hover scale factor",
+      "group": "animation",
+      "value": 1.03,
+      "unit": "ratio",
+      "source": "function 0x100067a34 (DragSessionView)"
+    },
+    {
+      "name": "drop highlight scale factor",
+      "group": "animation",
+      "value": 1.125,
+      "unit": "ratio",
+      "source": "function 0x1000652b0 (DragSessionView)"
+    },
+    {
+      "name": "shelf animation duration",
+      "group": "animation",
+      "value": 0.25,
+      "unit": "s",
+      "source": "function 0x1000694c0 (DragSessionView)"
+    },
+    {
+      "name": "edge snap margin",
+      "group": "docking",
+      "value": 12.0,
+      "unit": "px",
+      "source": "function 0x1000099c8 (DragSessionDockController)"
+    },
+    {
+      "name": "docked visible peek ratio",
+      "group": "docking",
+      "value": 0.16,
+      "unit": "ratio",
+      "source": "function 0x100008888 (DragSessionDockController)"
+    },
+    {
+      "name": "docked hidden ratio",
+      "group": "docking",
+      "value": 0.84,
+      "unit": "ratio",
+      "source": "function 0x100008874 (DragSessionDockController)"
+    },
+    {
+      "name": "docked handle thickness",
+      "group": "docking",
+      "value": 16.0,
+      "unit": "px",
+      "source": "function 0x10000b248 (DragSessionDockController)"
+    },
+    {
+      "name": "outline horizontal padding",
+      "group": "detail_view",
+      "value": 14.0,
+      "unit": "px",
+      "source": "function 0x1000a438c (DragSessionOutlineViewController)"
+    },
+    {
+      "name": "title pill bottom clearance",
+      "group": "shelf_geometry",
+      "value": 42.0,
+      "unit": "px",
+      "source": "function 0x10005f7cc (DragSessionView)"
+    },
+    {
+      "name": "folder monitor processing delay",
+      "group": "folder_monitoring",
+      "value": 3.0,
+      "unit": "s",
+      "source": "en.lproj/Localizable.strings watched-folders.processing-delay.headline"
+    },
+    {
+      "name": "max favorite file actions",
+      "group": "actions",
+      "value": 5,
+      "unit": "count",
+      "source": "DropoverFileOperations.strings favorite-actions.description"
+    },
+    {
+      "name": "expanded detail shelf width",
+      "group": "detail_view",
+      "value": 340.0,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "expanded detail shelf height",
+      "group": "detail_view",
+      "value": 360.0,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "action panel width",
+      "group": "action_panel",
+      "value": 380.0,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "action panel height",
+      "group": "action_panel",
+      "value": 310.0,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "shake reversals default",
+      "group": "shake_gesture",
+      "value": 4,
+      "unit": "count",
+      "estimated": true
+    },
+    {
+      "name": "shake reversals high",
+      "group": "shake_gesture",
+      "value": 3,
+      "unit": "count",
+      "estimated": true
+    },
+    {
+      "name": "shake reversals highest",
+      "group": "shake_gesture",
+      "value": 2,
+      "unit": "count",
+      "estimated": true
+    },
+    {
+      "name": "shake time window",
+      "group": "shake_gesture",
+      "value": 0.65,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "retraction delay after first drop",
+      "group": "docking",
+      "value": 1.2,
+      "unit": "s",
+      "estimated": true
+    }
+  ]
+}

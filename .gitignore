@@ -1,0 +1,27 @@
+# Build artifacts
+app/target/
+dist/
+*.app/
+*.rs.bk
+
+# OS & editor files
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Local tooling / harness artifacts
+attachments/
+build-activity.log
+capture/
+checks/
+craft.json
+decisions.tsv
+feed.json
+inbox/
+investigation.cany/
+pinned/
+reference/
+usage.json
+.agents/
