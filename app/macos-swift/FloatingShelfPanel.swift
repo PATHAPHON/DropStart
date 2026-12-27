@@ -14,6 +14,7 @@ struct VisualEffectView: NSViewRepresentable {
         view.state = .active
         view.wantsLayer = true
         view.layer?.cornerRadius = cornerRadius
+        view.layer?.cornerCurve = .continuous
         view.layer?.masksToBounds = cornerRadius > 0
         return view
     }
@@ -22,6 +23,7 @@ struct VisualEffectView: NSViewRepresentable {
         nsView.material = material
         nsView.blendingMode = blendingMode
         nsView.layer?.cornerRadius = cornerRadius
+        nsView.layer?.cornerCurve = .continuous
         nsView.layer?.masksToBounds = cornerRadius > 0
     }
 }
@@ -286,15 +288,11 @@ struct FloatingShelfView: View {
         .frame(width: ShelfMetrics.compactWidth, height: ShelfMetrics.compactHeight)
         .clipShape(shape)
         .overlay(
-            shape.stroke(
+            shape.strokeBorder(
                 isDropTargeted ? Color.accentColor : Color.white.opacity(0.18),
-                style: StrokeStyle(
-                    lineWidth: isDropTargeted ? 2.5 : 1,
-                    dash: (shelf?.items.isEmpty ?? true) && !isDropTargeted ? [6, 4] : []
-                )
+                lineWidth: isDropTargeted ? 2.5 : 1
             )
         )
-        .scaleEffect(scaleFactor)
         .animation(.easeOut(duration: ShelfMetrics.animationDuration), value: isDropTargeted)
         .animation(.easeOut(duration: ShelfMetrics.animationDuration), value: isHovered)
         .onHover { hovering in
@@ -303,13 +301,6 @@ struct FloatingShelfView: View {
         .onDrop(of: [UTType.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDrop(providers: providers)
         }
-    }
-
-    private var scaleFactor: CGFloat {
-        if staticSnapshot { return 1.0 }
-        if isDropTargeted { return ShelfMetrics.dropTargetScale }
-        if isHovered { return ShelfMetrics.hoverScale }
-        return 1.0
     }
 
     @ViewBuilder
