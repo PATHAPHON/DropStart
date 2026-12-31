@@ -307,13 +307,51 @@ final class ShelfStore: ObservableObject {
         for cursor: NSPoint,
         in visibleFrame: NSRect,
         size: NSSize = NSSize(width: ShelfMetrics.compactWidth, height: ShelfMetrics.compactHeight),
-        inset: CGFloat = ShelfMetrics.screenInset
+        inset: CGFloat = ShelfMetrics.screenInset,
+        gap: CGFloat = 24
     ) -> NSPoint {
-        let centeredX = cursor.x - size.width * 0.5
-        let centeredY = cursor.y - size.height * 0.5
-        let clampedX = min(max(centeredX, visibleFrame.minX + inset), visibleFrame.maxX - size.width - inset)
-        let clampedY = min(max(centeredY, visibleFrame.minY + inset), visibleFrame.maxY - size.height - inset)
-        return NSPoint(x: clampedX, y: clampedY)
+        let minX = visibleFrame.minX + inset
+        let maxX = visibleFrame.maxX - size.width - inset
+        let minY = visibleFrame.minY + inset
+        let maxY = visibleFrame.maxY - size.height - inset
+
+        func clampX(_ x: CGFloat) -> CGFloat { min(max(x, minX), maxX) }
+        func clampY(_ y: CGFloat) -> CGFloat { min(max(y, minY), maxY) }
+
+        let candidates: [NSPoint] = [
+            // Right of cursor
+            NSPoint(x: cursor.x + gap, y: clampY(cursor.y - size.height * 0.5)),
+            // Left of cursor
+            NSPoint(x: cursor.x - gap - size.width, y: clampY(cursor.y - size.height * 0.5)),
+            // Above cursor
+            NSPoint(x: clampX(cursor.x - size.width * 0.5), y: cursor.y + gap),
+            // Below cursor
+            NSPoint(x: clampX(cursor.x - size.width * 0.5), y: cursor.y - gap - size.height),
+        ]
+
+        let allowedRect = visibleFrame.insetBy(dx: inset, dy: inset)
+        for origin in candidates {
+            let rect = NSRect(origin: origin, size: size)
+            if allowedRect.contains(rect) && !rect.contains(cursor) {
+                return origin
+            }
+        }
+
+        // Fallback on very tight displays: pick the side with the largest available space, clamped safely.
+        let spaceRight = visibleFrame.maxX - cursor.x
+        let spaceLeft = cursor.x - visibleFrame.minX
+        let spaceAbove = visibleFrame.maxY - cursor.y
+        let spaceBelow = cursor.y - visibleFrame.minY
+        let best = max(spaceRight, spaceLeft, spaceAbove, spaceBelow)
+        if best == spaceRight {
+            return NSPoint(x: clampX(cursor.x + gap), y: clampY(cursor.y - size.height * 0.5))
+        } else if best == spaceLeft {
+            return NSPoint(x: clampX(cursor.x - gap - size.width), y: clampY(cursor.y - size.height * 0.5))
+        } else if best == spaceAbove {
+            return NSPoint(x: clampX(cursor.x - size.width * 0.5), y: clampY(cursor.y + gap))
+        } else {
+            return NSPoint(x: clampX(cursor.x - size.width * 0.5), y: clampY(cursor.y - gap - size.height))
+        }
     }
 
     private func nextPanelOrigin(index: Int, forceNearCursor: Bool = false) -> NSPoint {
