@@ -329,8 +329,6 @@ private struct ShelfStackDragSourceView: NSViewRepresentable {
 
 @MainActor
 private final class ShelfPresentationState: ObservableObject {
-    @Published var isAppeared = false
-    @Published var showArrivalGlow = false
     @Published var isDropTargeted = false
 }
 
@@ -342,22 +340,19 @@ private final class DropTargetContainerView: NSView {
     private let shelfID: UUID
     private weak var store: ShelfStore?
     private let presentation: ShelfPresentationState
-    private let scaledView: NSView
     private var isTargeted = false
     nonisolated(unsafe) private var mouseUpMonitor: Any?
 
-    init(frame: NSRect, shelfID: UUID, store: ShelfStore, presentation: ShelfPresentationState, scaledView: NSView) {
+    init(frame: NSRect, shelfID: UUID, store: ShelfStore, presentation: ShelfPresentationState, contentView: NSView) {
         self.shelfID = shelfID
         self.store = store
         self.presentation = presentation
-        self.scaledView = scaledView
         super.init(frame: frame)
         wantsLayer = true
         registerForDraggedTypes([.fileURL])
-        scaledView.frame = bounds
-        scaledView.autoresizingMask = [.width, .height]
-        scaledView.wantsLayer = true
-        addSubview(scaledView)
+        contentView.frame = bounds
+        contentView.autoresizingMask = [.width, .height]
+        addSubview(contentView)
 
         mouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -395,46 +390,6 @@ private final class DropTargetContainerView: NSView {
         withAnimation(.easeOut(duration: 0.16)) {
             presentation.isDropTargeted = targeted
         }
-        let targetScale: CGFloat = targeted ? ShelfMetrics.dropTargetScale : 1.0
-        animateLayerScale(to: targetScale)
-    }
-
-    func animateLayerScale(to scale: CGFloat) {
-        guard let layer = scaledView.layer else { return }
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let targetTransform = centeredScaleTransform(scale)
-        let current = layer.presentation()?.transform ?? layer.transform
-        layer.removeAnimation(forKey: "dropScale")
-
-        if reduceMotion {
-            layer.transform = targetTransform
-            return
-        }
-
-        let anim = CASpringAnimation(keyPath: "transform")
-        anim.fromValue = NSValue(caTransform3D: current)
-        anim.toValue = NSValue(caTransform3D: targetTransform)
-        anim.mass = 1.0
-        anim.stiffness = 380.0
-        anim.damping = 30.0
-        anim.initialVelocity = 0.0
-        anim.duration = anim.settlingDuration
-        anim.isRemovedOnCompletion = true
-        layer.transform = targetTransform
-        layer.add(anim, forKey: "dropScale")
-    }
-
-    private func centeredScaleTransform(_ scale: CGFloat) -> CATransform3D {
-        if abs(scale - 1.0) < 0.0001 {
-            return CATransform3DIdentity
-        }
-        let cx = scaledView.bounds.midX
-        let cy = scaledView.bounds.midY
-        var t = CATransform3DIdentity
-        t = CATransform3DTranslate(t, cx, cy, 0)
-        t = CATransform3DScale(t, scale, scale, 1.0)
-        t = CATransform3DTranslate(t, -cx, -cy, 0)
-        return t
     }
 
     private func fileURLs(from sender: NSDraggingInfo) -> [URL] {
@@ -524,7 +479,7 @@ final class FloatingShelfPanelController {
             shelfID: shelfID,
             store: store,
             presentation: presentation,
-            scaledView: hostingView
+            contentView: hostingView
         )
         panel.contentView = container
         self.panel = panel
@@ -532,33 +487,17 @@ final class FloatingShelfPanelController {
 
     func show(animated: Bool = false) {
         if !animated {
-            presentation.isAppeared = true
+            panel.alphaValue = 1.0
             panel.orderFrontRegardless()
             return
         }
 
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        presentation.isAppeared = false
-        presentation.showArrivalGlow = !reduceMotion
+        panel.alphaValue = 0.0
         panel.orderFrontRegardless()
-
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            if reduceMotion {
-                withAnimation(.linear(duration: 0.2)) {
-                    self.presentation.isAppeared = true
-                }
-            } else {
-                // Matches measured Dropover entrance (~410ms fade + centered spring overshoot ~1.18x -> 1.0x)
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.56)) {
-                    self.presentation.isAppeared = true
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) { [weak self] in
-                    withAnimation(.easeOut(duration: 0.35)) {
-                        self?.presentation.showArrivalGlow = false
-                    }
-                }
-            }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = ShelfMetrics.animationDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1.0
         }
     }
 
@@ -772,7 +711,6 @@ struct FloatingShelfView: View {
         self.store = store
         self.staticSnapshot = staticSnapshot
         let state = ShelfPresentationState()
-        state.isAppeared = true
         self._presentation = ObservedObject(wrappedValue: state)
     }
 
@@ -792,13 +730,7 @@ struct FloatingShelfView: View {
     }
 
     private var showBlueHighlight: Bool {
-        isDropTargeted || presentation.showArrivalGlow
-    }
-
-    private var cardScale: CGFloat {
-        if staticSnapshot { return 1.0 }
-        if !presentation.isAppeared { return 0.08 }
-        return 1.0
+        isDropTargeted
     }
 
     var body: some View {
@@ -834,8 +766,7 @@ struct FloatingShelfView: View {
                         .frame(width: ShelfMetrics.stackPreviewSize, height: ShelfMetrics.stackPreviewSize)
                         .offset(y: -4)
                         .opacity(isDraggingOut ? 0.18 : 1.0)
-                        .scaleEffect(isDraggingOut ? 0.94 : 1.0)
-                        .transition(.scale(scale: 0.72).combined(with: .opacity))
+                        .transition(.opacity)
 
                     if !staticSnapshot {
                         ShelfStackDragSourceView(
@@ -848,8 +779,8 @@ struct FloatingShelfView: View {
                         .offset(y: -4)
                     }
                 }
-                .animation(.spring(response: 0.28, dampingFraction: 0.74), value: isDraggingOut)
-                .animation(.spring(response: 0.30, dampingFraction: 0.68), value: items.count)
+                .animation(.easeOut(duration: 0.18), value: isDraggingOut)
+                .animation(.easeOut(duration: 0.18), value: items.count)
             } else {
                 Text("Drop files here")
                     .font(.system(size: 14, weight: .regular))
@@ -942,7 +873,7 @@ struct FloatingShelfView: View {
                     .help("View items")
                     .padding(.bottom, 14)
                     .opacity(isDraggingOut ? 0.25 : 1.0)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .transition(.opacity)
                 }
             }
         }
@@ -951,8 +882,8 @@ struct FloatingShelfView: View {
         .overlay(
             Group {
                 if showBlueHighlight {
-                    shape.strokeBorder(Self.dropBlue, lineWidth: 3.5)
-                        .shadow(color: Self.dropBlue.opacity(0.55), radius: 6)
+                    shape.strokeBorder(Self.dropBlue, lineWidth: 3.0)
+                        .shadow(color: Self.dropBlue.opacity(0.45), radius: 5)
                 } else {
                     ZStack {
                         shape.strokeBorder(Color.black.opacity(0.55), lineWidth: 0.9)
@@ -961,16 +892,14 @@ struct FloatingShelfView: View {
                 }
             }
         )
-        .shadow(color: .black.opacity(presentation.isAppeared ? 0.42 : 0.0), radius: 14, x: 0, y: 8)
-        .scaleEffect(cardScale)
-        .opacity(staticSnapshot ? 1.0 : (presentation.isAppeared ? 1.0 : 0.0))
+        .shadow(color: .black.opacity(0.42), radius: 12, x: 0, y: 6)
         .contentShape(shape)
         .animation(.easeOut(duration: 0.18), value: showControls)
         .animation(.easeOut(duration: 0.15), value: isCloseHovered)
         .animation(.easeOut(duration: 0.15), value: isPillHovered)
-        .animation(.spring(response: 0.28, dampingFraction: 0.74), value: isDraggingOut)
-        .animation(.easeOut(duration: 0.22), value: showBlueHighlight)
-        // Outer transparent bleed padding lets 1.125x drop zoom & ~1.18x spring entrance expand without clipping corners!
+        .animation(.easeOut(duration: 0.18), value: isDraggingOut)
+        .animation(.easeOut(duration: 0.16), value: showBlueHighlight)
+        // Outer transparent bleed padding keeps the soft shadow and blue border glow unclipped.
         .padding(staticSnapshot ? 0 : ShelfMetrics.dropBleed)
         .onHover { hovering in
             isHovered = hovering

@@ -80,15 +80,14 @@ struct ShelfSession: Identifiable, Equatable {
 enum ShelfMetrics {
     static let compactWidth: CGFloat = 198
     static let compactHeight: CGFloat = 207
-    static let dropBleed: CGFloat = 28
+    static let dropBleed: CGFloat = 18
     static let cornerRadius: CGFloat = 24
     static let screenInset: CGFloat = 20
+    static let cursorGap: CGFloat = 56
     static let stackPreviewSize: CGFloat = 100
     static let stackAnglesDegrees: [Double] = [0.0, -6.0, 8.0, -10.0]
     static let stackOpacityRange: Double = 0.8
-    static let hoverScale: CGFloat = 1.0
-    static let dropTargetScale: CGFloat = 1.125
-    static let animationDuration: Double = 0.25
+    static let animationDuration: Double = 0.22
 }
 
 @MainActor
@@ -308,7 +307,7 @@ final class ShelfStore: ObservableObject {
         in visibleFrame: NSRect,
         size: NSSize = NSSize(width: ShelfMetrics.compactWidth, height: ShelfMetrics.compactHeight),
         inset: CGFloat = ShelfMetrics.screenInset,
-        gap: CGFloat = 24
+        gap: CGFloat = ShelfMetrics.cursorGap
     ) -> NSPoint {
         let minX = visibleFrame.minX + inset
         let maxX = visibleFrame.maxX - size.width - inset
