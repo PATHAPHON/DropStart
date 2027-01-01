@@ -1,0 +1,345 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-labelledby="stepsTitle stepsDesc">
+  <title id="stepsTitle">How DropStart works</title>
+  <desc id="stepsDesc">Three animated panels: shake your cursor to summon a shelf, drop files onto the shelf, then drag the stack out anywhere.</desc>
+  <defs>
+    <clipPath id="frame"><rect width="1200" height="300" rx="24"/></clipPath>
+
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#070b16"/>
+      <stop offset=".55" stop-color="#0c1324"/>
+      <stop offset="1" stop-color="#0a0d19"/>
+    </linearGradient>
+    <radialGradient id="orbBlue" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#4f8cff" stop-opacity=".4"/>
+      <stop offset="1" stop-color="#4f8cff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orbViolet" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#8b5cf6" stop-opacity=".34"/>
+      <stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#ffffff" fill-opacity=".09"/>
+    </pattern>
+    <radialGradient id="dotsFade" cx=".5" cy=".5" r=".7">
+      <stop offset="0" stop-color="#fff" stop-opacity="1"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="dotsMask"><rect width="1200" height="300" fill="url(#dotsFade)"/></mask>
+
+    <linearGradient id="shelfFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#272b36"/>
+      <stop offset=".55" stop-color="#1a1d26"/>
+      <stop offset="1" stop-color="#12141c"/>
+    </linearGradient>
+    <linearGradient id="shelfStroke" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".30"/>
+      <stop offset=".5" stop-color="#ffffff" stop-opacity=".10"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".06"/>
+    </linearGradient>
+    <linearGradient id="shelfHighlight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".13"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="cardBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#dbe4f5"/>
+    </linearGradient>
+    <linearGradient id="imgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="redGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff6b6b"/>
+      <stop offset="1" stop-color="#f43f5e"/>
+    </linearGradient>
+    <linearGradient id="violetGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b5cf6"/>
+      <stop offset="1" stop-color="#6366f1"/>
+    </linearGradient>
+    <linearGradient id="folderGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4f9dff"/>
+      <stop offset="1" stop-color="#2f6bff"/>
+    </linearGradient>
+
+    <clipPath id="imgClip"><rect x="-19" y="-25" width="38" height="36" rx="9"/></clipPath>
+
+    <filter id="shelfShadow" x="-40%" y="-40%" width="180%" height="190%">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#02040b" flood-opacity=".55"/>
+    </filter>
+    <filter id="cardShadow" x="-50%" y="-50%" width="200%" height="220%">
+      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#02040b" flood-opacity=".33"/>
+    </filter>
+    <filter id="cursorShadow" x="-80%" y="-80%" width="260%" height="260%">
+      <feDropShadow dx="0" dy="2" stdDeviation="1.8" flood-color="#02040b" flood-opacity=".55"/>
+    </filter>
+    <filter id="blurSm" x="-60%" y="-150%" width="220%" height="400%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+
+    <g id="cursor">
+      <path d="M0 0 L0 21.5 L5.7 16.5 L9.4 24.8 L12.9 23.2 L9.3 15.2 L16.6 15 Z" fill="#ffffff" stroke="#0b0f1a" stroke-width="1.7" stroke-linejoin="round"/>
+    </g>
+
+    <g id="cardImg">
+      <rect x="-31" y="-37" width="62" height="74" rx="13" fill="url(#cardBg)" stroke="#ffffff" stroke-opacity=".6" stroke-width="1"/>
+      <rect x="-19" y="-25" width="38" height="36" rx="9" fill="url(#imgGrad)"/>
+      <g clip-path="url(#imgClip)">
+        <circle cx="8.5" cy="-14" r="4.2" fill="#ffe27a"/>
+        <path d="M-17 11 L-5 -5 L3 5 L8 0 L18 11 Z" fill="#ffffff" fill-opacity=".92"/>
+      </g>
+      <rect x="-19" y="19" width="38" height="4.6" rx="2.3" fill="#9fb0cf"/>
+      <rect x="-19" y="27" width="22" height="4.6" rx="2.3" fill="#c3cfe6"/>
+    </g>
+    <g id="cardPdf">
+      <rect x="-31" y="-37" width="62" height="74" rx="13" fill="url(#cardBg)" stroke="#ffffff" stroke-opacity=".6" stroke-width="1"/>
+      <rect x="-18" y="-26" width="36" height="31" rx="8" fill="url(#redGrad)"/>
+      <text x="0" y="-5.6" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="800" fill="#ffffff" letter-spacing=".1">PDF</text>
+      <rect x="-19" y="15" width="38" height="4.6" rx="2.3" fill="#9fb0cf"/>
+      <rect x="-19" y="23" width="26" height="4.6" rx="2.3" fill="#c3cfe6"/>
+    </g>
+    <g id="cardZip">
+      <rect x="-31" y="-37" width="62" height="74" rx="13" fill="url(#cardBg)" stroke="#ffffff" stroke-opacity=".6" stroke-width="1"/>
+      <rect x="-18" y="-26" width="36" height="31" rx="8" fill="url(#violetGrad)"/>
+      <text x="0" y="-5.6" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="800" fill="#ffffff" letter-spacing=".1">ZIP</text>
+      <rect x="-19" y="15" width="38" height="4.6" rx="2.3" fill="#9fb0cf"/>
+      <rect x="-19" y="23" width="22" height="4.6" rx="2.3" fill="#c3cfe6"/>
+    </g>
+
+    
+    <g id="miniShelf">
+      <rect x="-61.5" y="-64" width="123" height="128" rx="15" fill="url(#shelfFill)" stroke="url(#shelfStroke)" stroke-width="1.2" filter="url(#shelfShadow)"/>
+      <rect x="-60" y="-62.6" width="120" height="56" rx="14" fill="url(#shelfHighlight)"/>
+      <circle cx="-40" cy="-46" r="9" fill="#ffffff" fill-opacity=".1"/>
+      <path d="M-43.4 -49.4 L-36.6 -42.6 M-36.6 -49.4 L-43.4 -42.6" stroke="#eef3ff" stroke-opacity=".85" stroke-width="1.25" stroke-linecap="round"/>
+      <circle cx="40" cy="-46" r="9" fill="#ffffff" fill-opacity=".1"/>
+      <path d="M36.6 -47.6 L40 -44 L43.4 -47.6" fill="none" stroke="#eef3ff" stroke-opacity=".85" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="pillEmpty">
+      <rect x="-34" y="36" width="68" height="19" rx="9.5" fill="#ffffff" fill-opacity=".11" stroke="#ffffff" stroke-opacity=".1" stroke-width=".8"/>
+      <text x="0" y="48.7" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="8.6" font-weight="600" fill="#eef2ff" fill-opacity=".92">Empty Shelf</text>
+    </g>
+    <g id="pillFiles">
+      <rect x="-32" y="36" width="64" height="19" rx="9.5" fill="#ffffff" fill-opacity=".12" stroke="#ffffff" stroke-opacity=".12" stroke-width=".8"/>
+      <text x="-4" y="48.7" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="8.6" font-weight="600" fill="#f3f6ff">3 Files</text>
+      <path d="M16.6 41.8 L19.6 45.5 L16.6 49.2" fill="none" stroke="#f3f6ff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="300" fill="url(#bg)"/>
+    <ellipse cx="210" cy="40" rx="330" ry="190" fill="url(#orbBlue)">
+      <animateTransform attributeName="transform" type="translate" values="0,0; 26,14; 0,0" dur="12s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.5;1" keySplines=".45 0 .55 1;.45 0 .55 1"/>
+    </ellipse>
+    <ellipse cx="980" cy="270" rx="360" ry="190" fill="url(#orbViolet)">
+      <animateTransform attributeName="transform" type="translate" values="0,0; -30,-12; 0,0" dur="14s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.5;1" keySplines=".45 0 .55 1;.45 0 .55 1"/>
+    </ellipse>
+    <rect width="1200" height="300" fill="url(#dots)" mask="url(#dotsMask)" opacity=".75"/>
+
+    <!-- tile backgrounds -->
+    <g fill="#ffffff" fill-opacity=".035" stroke="#ffffff" stroke-opacity=".09" stroke-width="1">
+      <rect x="40" y="28" width="352" height="244" rx="20"/>
+      <rect x="424" y="28" width="352" height="244" rx="20"/>
+      <rect x="808" y="28" width="352" height="244" rx="20"/>
+    </g>
+    <!-- connector arrows -->
+    <g fill="none" stroke="#ffffff" stroke-opacity=".22" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M400 150 L414 150 M409 145 L414 150 L409 155"/>
+      <path d="M784 150 L798 150 M793 145 L798 150 L793 155"/>
+    </g>
+
+    
+    <g transform="translate(40,28)">
+      
+      <rect x="24" y="18" width="30" height="22" rx="11" fill="#4f8cff" fill-opacity=".18" stroke="#4f8cff" stroke-opacity=".35"/>
+      <text x="39" y="33" text-anchor="middle" font-family="'SF Mono', ui-monospace, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#6ea8ff">01</text>
+      <text x="24" y="64" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="700" fill="#f2f6ff">Shake to summon</text>
+      <text x="24" y="86" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13.2" font-weight="450" fill="#8fa1c6">Wiggle the cursor to pop a shelf beside it.</text>
+
+
+      <!-- motion ticks around the shaking cursor -->
+      <g stroke="#7aa7ff" stroke-width="2" stroke-linecap="round" fill="none" opacity="0">
+        <animate attributeName="opacity" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.0520;0.0800;0.1040;0.1280;0.1520;0.1760;0.2000;0.2240;0.2560;1.0000" values="0;0;.85;.35;.85;.35;.85;.35;.85;0;0"/>
+        <path d="M66 180 Q60 190 66 200"/>
+        <path d="M50 182 Q45 190 50 198"/>
+        <path d="M154 180 Q160 190 154 200"/>
+        <path d="M170 182 Q175 190 170 198"/>
+      </g>
+
+      <!-- cursor shaking -->
+      <g transform="translate(110,190)" opacity="0">
+        <animate attributeName="opacity" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.0360;0.0600;0.8040;0.8600;1.0000" values="0;0;1;1;0;0"/>
+        <g>
+          <animateTransform attributeName="transform" type="translate" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.0500;0.0750;0.1000;0.1250;0.1500;0.1750;0.2000;0.2250;0.2500;1.0000" values="0,0;0,0;-15,0;15,0;-14,0;14,0;-12,0;12,0;-7,0;0,0;0,0" calcMode="spline" keySplines="0 0 1 1;0.4 0 0.6 1;0.4 0 0.6 1;0.4 0 0.6 1;0.4 0 0.6 1;0.4 0 0.6 1;0.4 0 0.6 1;0.4 0 0.6 1;0.4 0 0.6 1;0 0 1 1"/>
+          <g transform="scale(1.25)"><use href="#cursor" filter="url(#cursorShadow)"/></g>
+        </g>
+      </g>
+
+      <!-- shelf pops in -->
+      <g transform="translate(238,168)" opacity="0">
+        <animate attributeName="opacity" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.2440;0.2800;0.8500;0.9240;1.0000" values="0;0;1;1;0;0"/>
+        <g>
+          <animateTransform attributeName="transform" type="scale" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.2440;0.2840;0.3320;0.8500;0.9240;1.0000" values=".5;.5;.69;.62;.62;.55;.55" calcMode="spline" keySplines="0 0 1 1;0.16 0.8 0.3 1;0.16 0.8 0.3 1;0 0 1 1;0.5 0 0.9 0.5;0 0 1 1"/>
+          <rect x="-61.5" y="-64" width="123" height="128" rx="15" fill="none" stroke="#7aa7ff" stroke-width="2" opacity="0">
+            <animate attributeName="opacity" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.2480;0.2720;0.3560;1.0000" values="0;.95;.6;0;0"/>
+          </rect>
+          <use href="#miniShelf"/>
+          <use href="#pillEmpty"/>
+        </g>
+      </g>
+    </g>
+    
+    <g transform="translate(424,28)">
+      
+      <rect x="24" y="18" width="30" height="22" rx="11" fill="#8b5cf6" fill-opacity=".18" stroke="#8b5cf6" stroke-opacity=".35"/>
+      <text x="39" y="33" text-anchor="middle" font-family="'SF Mono', ui-monospace, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#b79cff">02</text>
+      <text x="24" y="64" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="700" fill="#f2f6ff">Drop files on the shelf</text>
+      <text x="24" y="86" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13.2" font-weight="450" fill="#8fa1c6">Drag anything onto the shelf — it stays put.</text>
+
+
+      <!-- mini shelf (always visible) -->
+      <g transform="translate(176,172)">
+        <use href="#miniShelf"/>
+
+        <!-- soft shadow under the stack -->
+        <ellipse cx="0" cy="8" rx="26" ry="6" fill="#02040b" filter="url(#blurSm)" opacity="0">
+          <animate attributeName="opacity" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.2000;0.2600;0.8720;0.9320;1.0000" values="0;0;.4;.4;0;0"/>
+        </ellipse>
+
+        <!-- pills -->
+        <g opacity="1">
+          <animate attributeName="opacity" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.2040;0.2280;0.9320;0.9720;1.0000" values="1;1;0;0;1;1"/>
+          <use href="#pillEmpty"/>
+        </g>
+        <g opacity="0">
+          <animate attributeName="opacity" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.5440;0.5720;0.8560;0.9120;1.0000" values="0;0;1;1;0;0"/>
+          <g>
+            <animateTransform attributeName="transform" type="scale" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.5440;0.5840;0.6200;1.0000" values=".7;.7;1.08;1;1" calcMode="spline" keySplines="0 0 1 1;0.16 0.8 0.3 1;0.16 0.8 0.3 1;0 0 1 1"/>
+            <use href="#pillFiles"/>
+          </g>
+        </g>
+      </g>
+
+      <!-- flying cards (tile-local coordinates): zip (back) -> pdf -> image (front) -->
+      <g>
+        
+              <g opacity="0">
+                <animate attributeName="opacity" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.4160;0.4280;0.8800;0.9400;1.0000" values="0;0;1;1;0;0"/>
+                <g>
+                  <animateTransform attributeName="transform" type="translate" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.4160;0.5240;1.0000" values="332,226;332,226;179,174;179,174" calcMode="spline" keySplines="0 0 1 1;0.2 0.7 0.25 1;0 0 1 1"/>
+                  <g>
+                    <animateTransform attributeName="transform" type="rotate" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.4160;0.5240;1.0000" values="-16;-16;12;12" calcMode="spline" keySplines="0 0 1 1;0.16 0.8 0.3 1;0 0 1 1"/>
+                    <g>
+                      <animateTransform attributeName="transform" type="scale" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.4160;0.5240;1.0000" values="0.66;0.66;0.56;0.56" calcMode="spline" keySplines="0 0 1 1;0.16 0.8 0.3 1;0 0 1 1"/>
+                      <use href="#cardZip" filter="url(#cardShadow)"/>
+                    </g>
+                  </g>
+                </g>
+              </g>
+        
+              <g opacity="0">
+                <animate attributeName="opacity" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.2560;0.2680;0.8800;0.9400;1.0000" values="0;0;1;1;0;0"/>
+                <g>
+                  <animateTransform attributeName="transform" type="translate" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.2560;0.3640;1.0000" values="336,78;336,78;174,171;174,171" calcMode="spline" keySplines="0 0 1 1;0.2 0.7 0.25 1;0 0 1 1"/>
+                  <g>
+                    <animateTransform attributeName="transform" type="rotate" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.2560;0.3640;1.0000" values="16;16;-11;-11" calcMode="spline" keySplines="0 0 1 1;0.16 0.8 0.3 1;0 0 1 1"/>
+                    <g>
+                      <animateTransform attributeName="transform" type="scale" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.2560;0.3640;1.0000" values="0.66;0.66;0.56;0.56" calcMode="spline" keySplines="0 0 1 1;0.16 0.8 0.3 1;0 0 1 1"/>
+                      <use href="#cardPdf" filter="url(#cardShadow)"/>
+                    </g>
+                  </g>
+                </g>
+              </g>
+        
+              <g opacity="0">
+                <animate attributeName="opacity" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.0900;0.1020;0.8800;0.9400;1.0000" values="0;0;1;1;0;0"/>
+                <g>
+                  <animateTransform attributeName="transform" type="translate" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.0900;0.2000;1.0000" values="330,120;330,120;176,172;176,172" calcMode="spline" keySplines="0 0 1 1;0.2 0.7 0.25 1;0 0 1 1"/>
+                  <g>
+                    <animateTransform attributeName="transform" type="rotate" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.0900;0.2000;1.0000" values="-14;-14;0;0" calcMode="spline" keySplines="0 0 1 1;0.16 0.8 0.3 1;0 0 1 1"/>
+                    <g>
+                      <animateTransform attributeName="transform" type="scale" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.0900;0.2000;1.0000" values="0.66;0.66;0.56;0.56" calcMode="spline" keySplines="0 0 1 1;0.16 0.8 0.3 1;0 0 1 1"/>
+                      <use href="#cardImg" filter="url(#cardShadow)"/>
+                    </g>
+                  </g>
+                </g>
+              </g>
+      </g>
+    </g>
+    
+    <g transform="translate(808,28)">
+      
+      <rect x="24" y="18" width="30" height="22" rx="11" fill="#22d3ee" fill-opacity=".18" stroke="#22d3ee" stroke-opacity=".35"/>
+      <text x="39" y="33" text-anchor="middle" font-family="'SF Mono', ui-monospace, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#5fe0d0">03</text>
+      <text x="24" y="64" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="700" fill="#f2f6ff">Drag them out anywhere</text>
+      <text x="24" y="86" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13.2" font-weight="450" fill="#8fa1c6">Grab the stack and drop it anywhere.</text>
+
+
+      <!-- destination: Finder-like tile -->
+      <g transform="translate(292,140)">
+        <!-- drop ring -->
+        <circle r="26" fill="none" stroke="#6ea8ff" stroke-width="2" opacity="0">
+          <animate attributeName="opacity" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.4040;0.4160;0.5000;1.0000" values="0;0;.75;0;0"/>
+          <animateTransform attributeName="transform" type="scale" dur="5s" repeatCount="indefinite"
+            keyTimes="0.0000;0.4040;0.5000;1.0000" values="0.7;0.7;1.75;1.75"/>
+        </circle>
+        <g>
+          <animateTransform attributeName="transform" type="scale" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.4000;0.4240;0.4640;1.0000" values="1;1;1.16;1;1" calcMode="spline" keySplines="0 0 1 1;0.16 0.8 0.3 1;0.16 0.8 0.3 1;0 0 1 1"/>
+          <rect x="-23" y="-23" width="46" height="46" rx="12" fill="url(#folderGrad)" stroke="#ffffff" stroke-opacity=".25" stroke-width="1"/>
+          <path d="M-11 -10 h7.5 l3 3.5 h11.5 a2.5 2.5 0 0 1 2.5 2.5 v13 a2.5 2.5 0 0 1 -2.5 2.5 h-22 a2.5 2.5 0 0 1 -2.5 -2.5 v-16.5 a2.5 2.5 0 0 1 2.5 -2.5 z" fill="#ffffff" fill-opacity=".94"/>
+          <path d="M-11 -4 h22" stroke="#2563eb" stroke-opacity=".25" stroke-width="1.2"/>
+        </g>
+        <text x="0" y="45" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11.5" font-weight="600" fill="#8fa1c6">Finder</text>
+      </g>
+
+      <!-- mini shelf -->
+      <g transform="translate(128,172)">
+        <use href="#miniShelf"/>
+
+        <!-- empty-shadows under stack -->
+        <ellipse cx="0" cy="8" rx="26" ry="6" fill="#02040b" filter="url(#blurSm)" opacity="0">
+          <animate attributeName="opacity" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.1200;0.1800;0.4000;0.4200;0.9100;0.9700;1.0000" values="0;0;.4;.4;0;0;.4;.4"/>
+        </ellipse>
+
+        <!-- pills -->
+        <g opacity="1">
+          <animate attributeName="opacity" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.4000;0.4200;0.9560;0.9920;1.0000" values="1;1;0;0;1;1"/>
+          <use href="#pillFiles"/>
+        </g>
+        <g opacity="0">
+          <animate attributeName="opacity" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.4200;0.4440;0.9480;0.9800;1.0000" values="0;0;1;1;0;0"/>
+          <g>
+            <animateTransform attributeName="transform" type="scale" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.4200;0.4600;0.4960;1.0000" values=".7;.7;1.08;1;1" calcMode="spline" keySplines="0 0 1 1;0.16 0.8 0.3 1;0.16 0.8 0.3 1;0 0 1 1"/>
+            <use href="#pillEmpty"/>
+          </g>
+        </g>
+
+        <!-- draggable stack of 3 cards -->
+        <g opacity="1">
+          <animate attributeName="opacity" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.1600;0.1720;0.4000;0.4200;0.9100;0.9720;1.0000" values="1;1;.92;.92;0;0;1;1"/>
+          <g>
+            <animateTransform attributeName="transform" type="translate" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.1900;0.4000;0.9080;0.9120;1.0000" values="0,0;0,0;138,-14;138,-14;0,0;0,0" calcMode="spline" keySplines="0 0 1 1;0.45 0 0.55 1;0 0 1 1;0 0 1 1;0 0 1 1"/>
+            <g>
+              <animateTransform attributeName="transform" type="scale" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.1640;0.1900;0.4000;0.4240;0.9100;0.9640;1.0000" values="1;1;1.08;1.08;.45;.86;1;1" calcMode="spline" keySplines="0 0 1 1;0.16 0.8 0.3 1;0 0 1 1;0.5 0 0.9 0.5;0 0 1 1;0.16 0.8 0.3 1;0 0 1 1"/>
+              <g>
+                <use href="#cardZip" transform="translate(3,2) rotate(12) scale(0.56)" filter="url(#cardShadow)"/>
+                <use href="#cardPdf" transform="translate(-2,-1) rotate(-11) scale(0.56)" filter="url(#cardShadow)"/>
+                <use href="#cardImg" transform="rotate(0) scale(0.56)" filter="url(#cardShadow)"/>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+
+      <!-- dragging cursor -->
+      <g opacity="0">
+        <animate attributeName="opacity" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.0360;0.0600;0.4760;0.5040;1.0000" values="0;0;1;1;0;0"/>
+        <g>
+          <animateTransform attributeName="transform" type="translate" dur="5s" repeatCount="indefinite" keyTimes="0.0000;0.0600;0.1640;0.4000;0.4900;1.0000" values="304,224;304,224;134,178;270,164;322,226;322,226" calcMode="spline" keySplines="0 0 1 1;0.16 0.8 0.3 1;0.45 0 0.55 1;0.16 0.8 0.3 1;0 0 1 1"/>
+          <g transform="scale(1.1)"><use href="#cursor" filter="url(#cursorShadow)"/></g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>
